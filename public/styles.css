@@ -146,6 +146,7 @@ p { margin: 0 0 .8em; }
 }
 .card + .card { margin-top: 18px; }
 .grid-2 > .card + .card, .grid-2 > * + .card { margin-top: 0; }
+.card + .grid-2 { margin-top: 18px; }
 .card.flush { padding: 8px; }
 .card-title { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
 .card-title h2, .card-title h3 { margin: 0; }
@@ -514,3 +515,40 @@ footer.site-foot { text-align: center; color: var(--muted); font-size: .8rem; pa
   background: rgba(255, 255, 255, .08); border: 1px solid var(--border-strong); color: var(--text);
 }
 .toast-action:hover { background: rgba(255, 255, 255, .14); }
+
+/* ------------------------------------------------------- TV layout */
+.tv-grid { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 1100px) { .tv-grid { grid-template-columns: minmax(0, 1fr); } }
+.tv-side { display: flex; flex-direction: column; gap: 18px; }
+.tv-side .card + .card { margin-top: 0; }
+.tv-side .highlights { grid-template-columns: minmax(0, 1fr); margin: 0; }
+.tv-join-card { background: var(--grad-soft); border-color: rgba(139, 92, 246, .4); text-align: center; }
+.tv-url { font-family: var(--font-display); font-size: clamp(1.4rem, 2.4vw, 2.2rem); font-weight: 700; margin: 6px 0; overflow-wrap: anywhere; }
+.match.just-in { border-color: rgba(52, 211, 153, .5); box-shadow: 0 0 0 1px rgba(52, 211, 153, .25), 0 10px 30px rgba(52, 211, 153, .12); }
+.match.just-in .match-head::after { content: "just in"; margin-left: 8px; font-size: .7rem; font-weight: 700; color: var(--good); text-transform: uppercase; letter-spacing: .08em; }
+.tv-banner {
+  position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%); z-index: 150;
+  padding: 22px 40px; border-radius: 20px; font-family: var(--font-display); font-size: clamp(1.6rem, 3vw, 2.6rem);
+  white-space: nowrap;
+  background: rgba(20, 26, 44, .95); border: 1px solid rgba(251, 191, 36, .6); color: var(--text);
+  box-shadow: 0 20px 60px rgba(251, 191, 36, .25); animation: banner-in .5s cubic-bezier(.2, .8, .2, 1) both;
+}
+@keyframes banner-in { from { opacity: 0; transform: translate(-50%, -50%) scale(.85); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+.tv-banner strong { color: var(--gold); }
+
+/* -------------------------------------------------- admin checklist */
+.checklist { margin-bottom: 22px; background: var(--grad-soft); border-color: rgba(139, 92, 246, .35); }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.steps li { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.steps li > div { min-width: 0; }
+.step-dot {
+  flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  font-family: var(--font-display); font-weight: 700; font-size: .85rem;
+  background: rgba(255, 255, 255, .06); border: 1px solid var(--border-strong); color: var(--muted);
+}
+.steps li.done .step-dot { background: rgba(52, 211, 153, .18); border-color: rgba(52, 211, 153, .5); color: var(--good); }
+.copy-row { margin-top: 8px; gap: 8px; flex-wrap: nowrap; min-width: 0; }
+.copy-row code {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 7px 10px; border-radius: 9px; background: rgba(8, 11, 20, .6); border: 1px solid var(--border); color: var(--text-2);
+}

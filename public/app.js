@@ -472,19 +472,57 @@
   views.tv = async () => {
     document.body.classList.add('tv');
     const draw = async () => {
-      const { leaderboard } = await api('GET', '/leaderboard');
-      render(`
+      const [{ leaderboard }, { matches }] = await Promise.all([api('GET', '/leaderboard'), api('GET', '/matches/recent?limit=3')]);
+      const leader = leaderboard[0] && leaderboard[0].points > 0 ? leaderboard[0] : null;
+      const latest = matches[0] || null;
+
+      // Celebrate a new leader or a fresh result (not on first load).
+      let banner = '';
+      const tv = state.tv;
+      if (tv.loaded) {
+        if (leader && tv.leaderId !== leader.userId) {
+          banner = `<div class="tv-banner" role="status">👑 New leader: <strong>${esc(leader.username)}</strong></div>`;
+          confetti({ count: 220, duration: 3500 });
+        } else if (latest && tv.latestMatchId !== latest.id) {
+          confetti({ count: 90, duration: 2200 });
+        }
+      }
+      tv.loaded = true;
+      tv.leaderId = leader ? leader.userId : null;
+      tv.latestMatchId = latest ? latest.id : null;
+
+      const changed = render(`
         <a class="btn secondary small tv-exit" href="#/">Exit TV mode</a>
         <div class="tv-head">
           <div class="tv-title">🎲 <span class="gradient-text">Game Night</span></div>
           <div class="tv-sub">
             <span class="live"><span class="live-dot"></span>Live</span>
-            <span>1st = 2 pts · 2nd = 1 pt</span>
-            <span class="tv-join">Join at <strong>${esc(location.host)}</strong></span>
+            <span>🥇 1st = 2 pts · 🥈 2nd = 1 pt · 🤖 bots never score</span>
           </div>
         </div>
-        ${leaderboard.length ? podiumHtml(leaderboard) : ''}
-        <div class="card flush">${leaderboardTable(leaderboard.slice(0, 12), { compact: true })}</div>`);
+        <div class="tv-grid">
+          <section>
+            ${leaderboard.length ? podiumHtml(leaderboard) : ''}
+            <div class="card flush">${leaderboardTable(leaderboard.slice(0, 10), { compact: true })}</div>
+          </section>
+          <aside class="tv-side">
+            <div class="card tv-join-card">
+              <div class="eyebrow">Join the board</div>
+              <div class="tv-url">${esc(location.host)}</div>
+              <div class="muted small">Open it on your phone and tap <strong>Join game night</strong></div>
+            </div>
+            ${highlights(leaderboard).length ? `<div class="card"><h3>Highlights</h3>${highlightsHtml(leaderboard)}</div>` : ''}
+            <div class="card">
+              <h3>Latest results</h3>
+              ${matches.length ? `<div class="feed">${matches.map((m, i) => (i === 0 ? m && matchHtml(m).replace('class="match"', 'class="match just-in"') : matchHtml(m))).join('')}</div>` : '<p class="muted small">Waiting for the first game…</p>'}
+            </div>
+          </aside>
+        </div>`);
+      if (changed && banner) {
+        $app.insertAdjacentHTML('afterbegin', banner);
+        state.lastRender = ''; // banner is transient; allow the next poll to redraw
+        setTimeout(() => document.querySelector('.tv-banner')?.remove(), 6000);
+      }
     };
     await draw();
     every(10000, () => draw().catch(() => {}));
@@ -561,6 +599,7 @@
       if (data.password !== data.password2) throw new Error('Passwords do not match.');
       await api('POST', '/auth/register', { username: data.username, password: data.password });
       await refreshMeta();
+      confetti();
       toast(`Welcome, ${me().username}! You're on the board.`);
       location.hash = '#/';
     });
@@ -595,7 +634,8 @@
   };
 
   views.player = async (id) => {
-    const { standing: s, matches, adjustments } = await api('GET', `/players/${encodeURIComponent(id)}`);
+    const { standing: s, matches, adjustments, games } = await api('GET', `/players/${encodeURIComponent(id)}`);
+    const topGamePts = Math.max(1, ...games.map((g) => g.points));
     const total = Math.max(1, s.played);
     const pct = (n) => Math.round((n / total) * 100);
     render(`
@@ -603,8 +643,9 @@
         <div class="profile-head">
           ${avatar(s.username, 'xl')}
           <div>
-            <div class="eyebrow">${s.rank ? `Rank #${s.rank}` : 'Unranked'}</div>
-            <h1>${esc(s.username)}</h1>
+            <div class="eyebrow">${s.rank ? `Rank #${s.rank}` : 'Unranked'} ${movementHtml(s.movement)}</div>
+            <h1>${esc(s.username)} ${streakHtml(s.winStreak)}</h1>
+            <div class="row small muted">Form ${formHtml(s.form)}</div>
           </div>
         </div>
         <a class="btn secondary small" href="#/">← Leaderboard</a>
@@ -612,8 +653,8 @@
       <div class="stats">
         <div class="stat"><div class="icon">${ICON.trophy}</div><div class="label">Points</div><div class="value">${s.points}</div></div>
         <div class="stat"><div class="icon">${ICON.dice}</div><div class="label">Played</div><div class="value">${s.played}</div></div>
-        <div class="stat"><div class="label">🥇 1st</div><div class="value">${s.firsts}</div></div>
-        <div class="stat"><div class="label">🥈 2nd</div><div class="value">${s.seconds}</div></div>
+        <div class="stat"><div class="label">🎯 Win rate</div><div class="value">${s.played ? Math.round(s.winRate * 100) + '%' : '–'}</div></div>
+        <div class="stat"><div class="label">🥇 Wins</div><div class="value">${s.firsts}</div></div>
       </div>
       ${s.played ? `
       <div class="card">
@@ -624,6 +665,17 @@
         </div>
         <div class="legend"><span><i class="d1"></i>1st ${s.firsts}</span><span><i class="d2"></i>2nd ${s.seconds}</span><span><i class="d3"></i>3rd ${s.thirds}</span><span><i class="d4"></i>4th ${s.fourths}</span>
           ${s.adjustmentPoints ? `<span>Adjustments ${signed(s.adjustmentPoints)} pts</span>` : ''}</div>
+      </div>` : ''}
+      ${games.length ? `
+      <div class="card">
+        <h3>By game</h3>
+        <div class="table-wrap"><table class="plain">
+          <thead><tr><th>Game</th><th class="num">Played</th><th class="num">Wins</th><th class="num">2nd</th><th class="num">Points</th></tr></thead>
+          <tbody>${games.map((g) => `
+            <tr><td><strong>${esc(g.name)}</strong> <span class="chip ${esc(g.kind)}">${esc(g.kind)}</span></td>
+              <td class="num">${g.played}</td><td class="num">${g.wins}</td><td class="num">${g.seconds}</td>
+              <td class="num"><div class="ptsbar"><span class="track"><span class="fill" data-w="${Math.round((g.points / topGamePts) * 100)}"></span></span><span class="val">${g.points}</span></div></td></tr>`).join('')}
+          </tbody></table></div>
       </div>` : ''}
       <div class="grid-2">
         <section class="card">
@@ -663,10 +715,18 @@
 
   const adminViews = {};
   const fill = ($el, html) => { $el.innerHTML = html; applyDynamic($el); };
+  function bindCopy($el) {
+    $el.querySelectorAll('[data-copy-link]').forEach((btn) =>
+      btn.addEventListener('click', async () => {
+        await copyText(joinUrl());
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = 'Copy link'; }, 1800);
+      }));
+  }
 
   // ---- Record / edit match
   adminViews.record = async ($el, editId) => {
-    const [{ users }, { games }] = await Promise.all([api('GET', '/admin/users'), api('GET', '/admin/games')]);
+    const [{ users }, { games }, { stats }] = await Promise.all([api('GET', '/admin/users'), api('GET', '/admin/games'), api('GET', '/leaderboard')]);
     let editing = null;
     if (editId) {
       const { matches } = await api('GET', '/admin/matches?limit=1000');
@@ -675,8 +735,24 @@
     const activeUsers = users.filter((u) => u.isActive || (editing && editing.seats.some((s) => s.userId === u.id)));
     const activeGames = games.filter((g) => g.isActive || (editing && editing.game.id === g.id));
 
+    const players = users.filter((u) => u.isActive && !u.isAdmin).length;
+    const checklist = editing || stats.matches > 0 ? '' : `
+      <div class="card checklist" id="setup-checklist">
+        <div class="card-title"><h2>Get ready for tonight</h2><span class="chip">${[activeGames.length > 0, players > 0].filter(Boolean).length + 1}/4</span></div>
+        <ol class="steps">
+          <li class="done"><span class="step-dot">✓</span><div><strong>Admin account</strong><div class="muted small">You're in.</div></div></li>
+          <li class="${activeGames.length ? 'done' : ''}"><span class="step-dot">${activeGames.length ? '✓' : '2'}</span><div><strong>Add tonight's games</strong>
+            <div class="muted small">${activeGames.length ? `${activeGames.length} game${activeGames.length === 1 ? '' : 's'} ready.` : 'Physical or digital.'} <a href="#/admin/games">Manage games</a></div></div></li>
+          <li class="${players ? 'done' : ''}"><span class="step-dot">${players ? '✓' : '3'}</span><div><strong>Get players registered</strong>
+            <div class="muted small">${players ? `${players} player${players === 1 ? '' : 's'} joined.` : 'Share the link below.'}</div>
+            <div class="row copy-row"><code>${esc(joinUrl())}</code><button type="button" class="small secondary" data-copy-link>Copy link</button></div></div></li>
+          <li><span class="step-dot">4</span><div><strong>Record the first match</strong><div class="muted small">Use the form below when a game ends.</div></div></li>
+        </ol>
+      </div>`;
+
     if (activeGames.length === 0) {
-      fill($el, `<div class="card empty-state"><div class="big">🎲</div><h3>No games yet</h3><p>Add the games you'll play tonight first.</p><a class="btn" href="#/admin/games">${ICON.plus} Add games</a></div>`);
+      fill($el, `${checklist}<div class="card empty-state"><div class="big">🎲</div><h3>No games yet</h3><p>Add the games you'll play tonight first.</p><a class="btn" href="#/admin/games">${ICON.plus} Add games</a></div>`);
+      bindCopy($el);
       return;
     }
 
@@ -698,7 +774,7 @@
         </div>`;
     }).join('');
 
-    fill($el, `
+    fill($el, `${checklist}
       <div class="grid-2">
         <form class="card" id="match-form">
           <div class="card-title"><h2>${editing ? `Edit match #${editing.id}` : 'Record a match'}</h2>
@@ -731,6 +807,7 @@
         </aside>
       </div>`);
 
+    bindCopy($el);
     const form = document.getElementById('match-form');
     const warning = document.getElementById('seat-warning');
     const currentGame = () => activeGames.find((g) => String(g.id) === form.elements.gameId.value);
@@ -795,7 +872,17 @@
       } else {
         const { match } = await api('POST', '/admin/matches', body);
         const winners = match.seats.filter((s) => s.points > 0).map((s) => `${s.username} +${s.points}`);
-        toast(`Saved! ${winners.length ? winners.join(', ') : 'No points awarded.'}`);
+        confetti({ count: 100, duration: 2000 });
+        toast(`Saved! ${winners.length ? winners.join(', ') : 'No points awarded.'}`, 'ok', {
+          action: {
+            label: 'Undo',
+            onClick: async () => {
+              await api('POST', `/admin/matches/${match.id}/void`, { reason: 'Undone right after recording' });
+              toast('Result undone.');
+            },
+          },
+        });
+        document.getElementById('setup-checklist')?.remove();
         // Keep the game, clear the players, ready for the next table.
         for (let i = 1; i <= seatCount; i++) form.elements[`seat-${i}`].value = '';
         form.elements.notes.value = '';
@@ -1095,7 +1182,7 @@
           <div class="card">
             <h2>Share</h2>
             <p class="small muted">Send this link so people can join:</p>
-            <pre>${esc(location.origin)}/#/register</pre>
+            <div class="row copy-row"><code>${esc(joinUrl())}</code><button type="button" class="small secondary" data-copy-link>Copy link</button></div>
           </div>
           <div class="card">
             <h2>Export</h2>
@@ -1104,6 +1191,7 @@
           </div>
         </aside>
       </div>`);
+    bindCopy($el);
     $el.querySelector('[data-toggle-reg]').addEventListener('click', async (e) => {
       try {
         await api('PATCH', '/admin/settings', { registrationOpen: e.currentTarget.dataset.toggleReg === 'true' });
