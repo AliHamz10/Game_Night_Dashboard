@@ -31,6 +31,9 @@
     list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
     tv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="15" rx="2"/><path d="M17 2l-5 5-5-5"/></svg>',
+    key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></svg>',
+    globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+    user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
     adjust: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>',
   };
 
@@ -121,7 +124,7 @@
       canvas.height = innerHeight * dpr;
     };
     resize();
-    const colors = ['#8b5cf6', '#ec4899', '#fbbf24', '#2dd4bf', '#38bdf8', '#f0a060'];
+    const colors = ['#185aa2', '#2c74c4', '#f5c935', '#e6b400', '#ca2a27', '#3a9a3e'];
     const parts = Array.from({ length: count }, () => ({
       x: innerWidth * (0.2 + Math.random() * 0.6),
       y: innerHeight * 0.35 + Math.random() * 40,
@@ -267,8 +270,12 @@
     });
   }
 
+  const eventName = () => (state.meta && state.meta.eventName) || 'Game Night';
+
   async function refreshMeta() {
     state.meta = await api('GET', '/meta');
+    document.title = eventName();
+    document.getElementById('foot-event').textContent = eventName();
     renderNav();
   }
 
@@ -278,7 +285,7 @@
     const active = (href) => route === href || (href !== '/' && route.startsWith(href + '/'));
     const link = (href, label, cls = '') => `<a href="#${href}" class="${cls} ${active(href) ? 'active' : ''}">${label}</a>`;
     const u = me();
-    let html = link('/', 'Leaderboard') + link('/tv', 'TV mode');
+    let html = link('/', 'Leaderboard') + link('/how', 'How it works') + link('/tv', 'TV mode');
     if (u) {
       if (u.isAdmin) html += link('/admin', 'Admin');
       html += '<span class="nav-sep"></span>';
@@ -292,6 +299,10 @@
     }
     $nav.innerHTML = html;
     applyDynamic($nav);
+    const foot = [['#/how', 'How it works'], ['#/tv', 'TV mode']];
+    if (!u) foot.push(['#/login', 'Organizer login']);
+    else if (u.isAdmin) foot.push(['#/admin', 'Admin portal']);
+    document.getElementById('foot-links').innerHTML = foot.map(([h, t]) => `<a href="${h}">${t}</a>`).join('<span aria-hidden="true">·</span>');
   }
 
   function closeMenu() {
@@ -473,6 +484,27 @@
     </div>`;
   }
 
+  /** Big chunky action buttons: blue = primary, yellow = secondary, white = tertiary. */
+  const bigBtn = (href, color, icon, title, sub = '') =>
+    `<a class="btn-big ${color}" href="${href}"><span class="bicon">${ICON[icon]}</span><span>${title}${sub ? `<span class="bsub">${sub}</span>` : ''}</span></a>`;
+
+  function actionStackHtml() {
+    const u = me();
+    let items;
+    if (!u) {
+      items = [
+        state.meta.registrationOpen ? bigBtn('#/register', 'blue', 'users', 'Join game night', 'Create your player') : bigBtn('#/login', 'blue', 'key', 'Log in'),
+        state.meta.registrationOpen ? bigBtn('#/login', 'yellow', 'key', 'Log in', 'Already registered') : '',
+        bigBtn('#/tv', 'white', 'tv', 'TV mode'),
+      ];
+    } else if (u.isAdmin) {
+      items = [bigBtn('#/admin/record', 'blue', 'plus', 'Record a match'), bigBtn('#/tv', 'yellow', 'tv', 'TV mode'), bigBtn(`#/player/${u.id}`, 'white', 'user', 'My stats')];
+    } else {
+      items = [bigBtn(`#/player/${u.id}`, 'blue', 'user', 'My stats'), bigBtn('#/tv', 'yellow', 'tv', 'TV mode')];
+    }
+    return `<div class="actions-stack">${items.join('')}</div><div class="spacer-18"></div>`;
+  }
+
   // ---------------------------------------------------------------- views
   const views = {};
 
@@ -481,9 +513,10 @@
       const [{ leaderboard, stats }, { matches }] = await Promise.all([api('GET', '/leaderboard'), api('GET', '/matches/recent?limit=10')]);
       render(`
         <div class="page-head">
-          <div><div class="eyebrow">Tonight's standings</div><h1>Leaderboard</h1></div>
+          <div><div class="eyebrow">${esc(eventName())}</div><h1>Leaderboard</h1></div>
           <span class="live"><span class="live-dot"></span>Live</span>
         </div>
+        <div class="only-mobile">${actionStackHtml()}</div>
         ${rulesHtml()}
         ${statsHtml(stats)}
         ${highlightsHtml(leaderboard)}
@@ -492,9 +525,12 @@
             ${leaderboard.length ? podiumHtml(leaderboard) : ''}
             <div class="card flush">${leaderboardTable(leaderboard)}</div>
           </section>
-          <aside class="card">
-            <div class="card-title"><h2>Recent results</h2></div>
-            ${matches.length ? `<div class="feed">${matches.map((m) => matchHtml(m)).join('')}</div>` : '<div class="empty-state"><div class="big">🃏</div><p>No matches played yet.</p></div>'}
+          <aside>
+            <div class="only-desktop">${actionStackHtml()}</div>
+            <div class="card">
+              <div class="card-title"><h2>Recent results</h2></div>
+              ${matches.length ? `<div class="feed">${matches.map((m) => matchHtml(m)).join('')}</div>` : '<div class="empty-state"><div class="big">🃏</div><p>No matches played yet.</p></div>'}
+            </div>
           </aside>
         </div>`);
     };
@@ -528,7 +564,7 @@
       const changed = render(`
         <a class="btn secondary small tv-exit" href="#/">Exit TV mode</a>
         <div class="tv-head">
-          <div class="tv-title">🎲 <span class="gradient-text">Game Night</span></div>
+          <div class="tv-title">🎲 <span class="gradient-text">${esc(eventName())}</span></div>
           <div class="tv-sub">
             <span class="live"><span class="live-dot"></span>Live</span>
             <span>🥇 1st = 2 pts · 🥈 2nd = 1 pt · 🤖 bots never score</span>
@@ -561,6 +597,51 @@
     };
     await draw();
     every(10000, () => draw().catch(() => {}));
+  };
+
+  views.how = async () => {
+    const r = state.meta.rules;
+    const step = (n, icon, title, body) => `
+      <li class="how-step"><span class="how-num">${n}</span><span class="how-icon">${ICON[icon]}</span>
+        <div><strong>${title}</strong><p>${body}</p></div></li>`;
+    const u = me();
+    render(`
+      <div class="page-head"><div><div class="eyebrow">${esc(eventName())}</div><h1>How it works</h1></div></div>
+      <p class="lead">One evening, one leaderboard. Players sign up on their phones, play games, and organizers enter each result in the admin portal. The board and the TV screen update by themselves.</p>
+      <div class="how-grid">
+        <section class="card">
+          <div class="how-head"><span class="how-badge blue">${ICON.users}</span><div><h2>For players</h2><p class="muted small">Takes 30 seconds.</p></div></div>
+          <ol class="how-steps">
+            ${step(1, 'globe', 'Join', 'Scan the QR code on the TV screen, or open the link, and tap <b>Join game night</b>. Pick a name and a password.')}
+            ${step(2, 'dice', 'Play', 'Play any game on tonight\'s list. Digital games always have 4 seats: empty seats are filled by bots.')}
+            ${step(3, 'trophy', 'Climb the board', `Finish 1st for <b>${r.pointsByPlace[1]} points</b>, 2nd for <b>${r.pointsByPlace[2]} point</b>. Your stats page shows your form and every match.`)}
+          </ol>
+        </section>
+        <section class="card">
+          <div class="how-head"><span class="how-badge yellow">${ICON.key}</span><div><h2>For organizers</h2><p class="muted small">Everything happens in the <a href="#/admin">admin portal</a>.</p></div></div>
+          <ol class="how-steps">
+            ${step(1, 'key', 'Log in as admin', 'Use <b>Organizer login</b> (bottom of every page) with the admin account set up when the site was deployed.')}
+            ${step(2, 'dice', 'Set up the evening', 'In <b>Admin → Settings</b> name the event. In <b>Admin → Games</b> add tonight\'s games as <b>At the table</b> or <b>Digital</b>.')}
+            ${step(3, 'plus', 'Enter each result', 'When a game ends, open <b>Admin → Record match</b>, pick the game and who finished 1st–4th, and save. Points are added instantly. Tapped the wrong name? Hit <b>Undo</b>.')}
+            ${step(4, 'adjust', 'Fix and adjust', '<b>Matches</b> lets you edit or void any result. <b>Points</b> adds or removes points by hand, with a reason, for bonuses or corrections.')}
+            ${step(5, 'tv', 'Put the board on the TV', 'Open <b>TV mode</b> on the big screen. It refreshes on its own, shows the join QR code and celebrates new leaders.')}
+          </ol>
+        </section>
+      </div>
+      <div class="card mist rules-card">
+        <h2>Fair-play rules</h2>
+        <div class="rule-tiles">
+          <div class="rule-tile"><span class="rt-icon">🥇</span><strong>1st = ${r.pointsByPlace[1]} pts, 2nd = ${r.pointsByPlace[2]} pt</strong><span>3rd and 4th score nothing.</span></div>
+          <div class="rule-tile"><span class="rt-icon">🤖</span><strong>${r.seatsPerMatch} seats, empty = bots</strong><span>Bots take places but never score, so 2 people can't farm 1st + 2nd.</span></div>
+          <div class="rule-tile"><span class="rt-icon">🎲</span><strong>Table games: ${r.minHumansPhysical}+ players</strong><span>A physical game with fewer real players doesn't count. Empty seats go last.</span></div>
+          <div class="rule-tile"><span class="rt-icon">📝</span><strong>Every change is logged</strong><span>Admins see who recorded, edited or voided what in the activity log.</span></div>
+        </div>
+      </div>
+      <div class="how-cta">
+        ${u ? (u.isAdmin ? bigBtn('#/admin/record', 'blue', 'plus', 'Record a match') : bigBtn(`#/player/${u.id}`, 'blue', 'user', 'My stats'))
+            : (state.meta.registrationOpen ? bigBtn('#/register', 'blue', 'users', 'Join game night', 'Create your player') : '')}
+        ${u ? bigBtn('#/', 'yellow', 'trophy', 'Leaderboard') : bigBtn('#/login', 'yellow', 'key', 'Organizer login', 'Or log in as a player')}
+      </div>`);
   };
 
   function authSide() {
@@ -803,7 +884,7 @@
       const current = editing ? editing.seats.find((s) => s.place === place) : null;
       return `
         <div class="seat-row" data-place="${place}">
-          <span class="place-label">${MEDAL[place] || '🏳️'} ${PLACE_LABEL[place]}</span>
+          <span class="place-label"><span class="pchip">${MEDAL[place] || '🏳️'}</span><span class="ptext">${PLACE_LABEL[place]}</span></span>
           <select name="seat-${place}" aria-label="${PLACE_LABEL[place]} place">${userOptions(current && current.userId)}</select>
           <span class="seat-points">${ptsLabel(points[place] || 0)}</span>
         </div>`;
@@ -1138,8 +1219,11 @@
           <h2>Add a game</h2>
           <div class="form-error alert error hidden"></div>
           <div class="field"><label for="g-name">Name</label><input id="g-name" name="name" required maxlength="60" placeholder="e.g. Catan"></div>
-          <div class="field"><label for="g-kind">Type</label>
-            <select id="g-kind" name="kind"><option value="physical">🎲 Physical (table game, 3+ players)</option><option value="digital">🎮 Digital (bots fill empty seats)</option></select></div>
+          <div class="field"><label>Type</label>
+            <div class="choice-group" role="radiogroup" aria-label="Game type">
+              <label class="choice"><input type="radio" name="kind" value="physical" checked>${ICON.users}<span><span class="ctitle">At the table</span><span class="csub">Physical game, 3+ players</span></span></label>
+              <label class="choice"><input type="radio" name="kind" value="digital">${ICON.globe}<span><span class="ctitle">Digital</span><span class="csub">Bots fill empty seats</span></span></label>
+            </div></div>
           <button type="submit" class="btn-full">${ICON.plus} Add game</button>
         </form>
       </div>`);
@@ -1207,6 +1291,14 @@
             </tbody></table></div>
         </section>
         <aside>
+          <form class="card" id="event-form">
+            <h2>Event</h2>
+            <p class="small muted">Shown on the leaderboard, the TV screen and the browser tab.</p>
+            <div class="form-error alert error hidden"></div>
+            <div class="field"><label for="ev-name">Event name</label>
+              <input id="ev-name" name="eventName" maxlength="60" required value="${esc(settings.eventName)}" placeholder="e.g. Test Evening · 28 Nov"></div>
+            <button type="submit" class="btn-full">Save event name</button>
+          </form>
           <div class="card">
             <h2>Registration</h2>
             <p class="small">Registration is <strong>${settings.registrationOpen ? 'open' : 'closed'}</strong>.
@@ -1228,6 +1320,11 @@
         </aside>
       </div>`);
     bindCopy($el);
+    onSubmit(document.getElementById('event-form'), async (data) => {
+      await api('PATCH', '/admin/settings', { eventName: data.eventName });
+      await refreshMeta();
+      toast('Event name saved.');
+    });
     $el.querySelector('[data-toggle-reg]').addEventListener('click', async (e) => {
       try {
         await api('PATCH', '/admin/settings', { registrationOpen: e.currentTarget.dataset.toggleReg === 'true' });
@@ -1251,6 +1348,7 @@
       switch (parts[0]) {
         case undefined: await views.leaderboard(); break;
         case 'tv': await views.tv(); break;
+        case 'how': await views.how(); break;
         case 'login': await views.login(); break;
         case 'register': await views.register(); break;
         case 'account': await views.account(); break;

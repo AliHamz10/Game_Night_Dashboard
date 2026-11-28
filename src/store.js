@@ -48,18 +48,31 @@ function make(x) {
   async function getSettings() {
     const rows = await x.query('SELECT key, value FROM settings');
     const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-    return { registrationOpen: s.registration_open !== 'false' };
+    return {
+      registrationOpen: s.registration_open !== 'false',
+      eventName: s.event_name || 'Game Night',
+    };
   }
 
-  async function updateSettings(actorId, { registrationOpen }) {
+  async function setSetting(key, value) {
+    await x.query(
+      `INSERT INTO settings (key, value) VALUES ($1, $2)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      [key, value]
+    );
+  }
+
+  async function updateSettings(actorId, { registrationOpen, eventName }) {
+    const changes = {};
     if (typeof registrationOpen === 'boolean') {
-      await x.query(
-        `INSERT INTO settings (key, value) VALUES ('registration_open', $1)
-         ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-        [String(registrationOpen)]
-      );
-      await audit(actorId, 'settings.update', { registrationOpen });
+      await setSetting('registration_open', String(registrationOpen));
+      changes.registrationOpen = registrationOpen;
     }
+    if (typeof eventName === 'string') {
+      await setSetting('event_name', eventName);
+      changes.eventName = eventName;
+    }
+    if (Object.keys(changes).length) await audit(actorId, 'settings.update', changes);
     return getSettings();
   }
 

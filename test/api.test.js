@@ -376,3 +376,20 @@ test('leaderboard details: movement, form, streaks, per-game stats', async (t) =
   );
   assert.deepEqual(prof.standing.form, [1, 1, 2]);
 });
+
+test('event name: admins set it, everyone sees it in /api/meta', async (t) => {
+  const srv = await startServer();
+  t.after(srv.close);
+  const admin = client(srv.base);
+  const anon = client(srv.base);
+  assert.equal((await anon.get('/api/meta')).data.eventName, 'Game Night');
+  await admin.post('/api/auth/login', { username: 'admin', password: 'adminpass' });
+  let r = await admin.patch('/api/admin/settings', { eventName: 'Test Evening · 28 Nov' });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.settings.eventName, 'Test Evening · 28 Nov');
+  assert.equal((await anon.get('/api/meta')).data.eventName, 'Test Evening · 28 Nov');
+  r = await admin.patch('/api/admin/settings', { eventName: '' });
+  assert.equal(r.status, 400);
+  r = await anon.patch('/api/admin/settings', { eventName: 'Hacked' });
+  assert.equal(r.status, 401);
+});

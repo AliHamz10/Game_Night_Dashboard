@@ -142,7 +142,13 @@ module.exports = function adminRoutes({ store }) {
   r.get('/settings', async (_req, res) => res.json({ settings: await store.getSettings() }));
 
   r.patch('/settings', async (req, res) => {
-    res.json({ settings: await store.updateSettings(actor(req), { registrationOpen: optionalBool(req.body?.registrationOpen) }) });
+    const body = req.body || {};
+    res.json({
+      settings: await store.updateSettings(actor(req), {
+        registrationOpen: optionalBool(body.registrationOpen),
+        eventName: body.eventName !== undefined ? requiredText(body.eventName, { max: 60, field: 'Event name' }) : undefined,
+      }),
+    });
   });
 
   r.get('/audit', async (_req, res) => res.json({ entries: await store.listAudit(300) }));

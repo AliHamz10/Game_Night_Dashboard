@@ -11,7 +11,7 @@ module.exports = function publicRoutes({ store, rules }) {
     res.set('Cache-Control', 'no-store');
     res.json({
       rules,
-      registrationOpen: (await store.getSettings()).registrationOpen,
+      ...(await store.getSettings()),
       user: req.user ? store.publicUser(req.user) : null,
     });
   });
