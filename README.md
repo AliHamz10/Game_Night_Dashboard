@@ -154,5 +154,6 @@ src/store.js         all SQL / data access
 src/auth.js          password hashing, sessions
 src/routes/          public, auth, admin, integration endpoints
 public/              frontend (vanilla JS + CSS, no build step)
+public/vendor/       qrcode-generator 2.0.4 (MIT), loaded only by TV mode and admin settings
 test/                tests
 ```

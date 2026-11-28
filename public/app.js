@@ -172,6 +172,39 @@
 
   const joinUrl = () => `${location.origin}/#/register`;
 
+  // ------------------------------------------------------------- QR code
+  let qrLoading = null;
+  /** Loads the vendored QR library on demand (only TV mode and settings use it). */
+  function loadQr() {
+    if (window.qrcode) return Promise.resolve(true);
+    if (!qrLoading) {
+      qrLoading = new Promise((resolve) => {
+        const s = document.createElement('script');
+        s.src = '/vendor/qrcode.js';
+        s.onload = () => resolve(true);
+        s.onerror = () => { qrLoading = null; resolve(false); };
+        document.head.appendChild(s);
+      });
+    }
+    return qrLoading;
+  }
+
+  /** QR code as an SVG string: dark modules on white with a quiet zone, for reliable scanning. */
+  function qrSvg(text, label = 'QR code') {
+    if (!window.qrcode) return '';
+    const qr = window.qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    const n = qr.getModuleCount();
+    const pad = 4;
+    let d = '';
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + pad} ${r + pad}h1v1h-1z`;
+    }
+    const size = n + pad * 2;
+    return `<svg class="qr" viewBox="0 0 ${size} ${size}" role="img" aria-label="${esc(label)}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#0b0f1a"/></svg>`;
+  }
+
   async function api(method, path, body) {
     const res = await fetch(`/api${path}`, {
       method,
@@ -471,6 +504,7 @@
 
   views.tv = async () => {
     document.body.classList.add('tv');
+    await loadQr();
     const draw = async () => {
       const [{ leaderboard }, { matches }] = await Promise.all([api('GET', '/leaderboard'), api('GET', '/matches/recent?limit=3')]);
       const leader = leaderboard[0] && leaderboard[0].points > 0 ? leaderboard[0] : null;
@@ -507,9 +541,10 @@
           </section>
           <aside class="tv-side">
             <div class="card tv-join-card">
-              <div class="eyebrow">Join the board</div>
+              <div class="eyebrow">Scan to join</div>
+              ${qrSvg(joinUrl(), 'Scan to join game night')}
               <div class="tv-url">${esc(location.host)}</div>
-              <div class="muted small">Open it on your phone and tap <strong>Join game night</strong></div>
+              <div class="muted small">Scan with your phone camera, or open the address and tap <strong>Join game night</strong></div>
             </div>
             ${highlights(leaderboard).length ? `<div class="card"><h3>Highlights</h3>${highlightsHtml(leaderboard)}</div>` : ''}
             <div class="card">
@@ -1158,7 +1193,7 @@
   }
 
   adminViews.settings = async ($el) => {
-    const [{ settings }, { entries }] = await Promise.all([api('GET', '/admin/settings'), api('GET', '/admin/audit')]);
+    const [{ settings }, { entries }] = await Promise.all([api('GET', '/admin/settings'), api('GET', '/admin/audit'), loadQr()]);
     fill($el, `
       <div class="grid-2">
         <section class="card">
@@ -1181,7 +1216,8 @@
           </div>
           <div class="card">
             <h2>Share</h2>
-            <p class="small muted">Send this link so people can join:</p>
+            <p class="small muted">Send this link, or let people scan the code:</p>
+            <div class="share-qr">${qrSvg(joinUrl(), 'QR code for the registration page')}</div>
             <div class="row copy-row"><code>${esc(joinUrl())}</code><button type="button" class="small secondary" data-copy-link>Copy link</button></div>
           </div>
           <div class="card">
