@@ -4,7 +4,7 @@ const path = require('node:path');
 const express = require('express');
 const { createStore } = require('./store');
 const { createAuth, createRateLimiter } = require('./auth');
-const { SEATS_PER_MATCH, POINTS_BY_PLACE } = require('./config');
+const { SEATS_PER_MATCH, POINTS_BY_PLACE, MIN_HUMANS_PHYSICAL } = require('./config');
 const publicRoutes = require('./routes/public');
 const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
@@ -14,7 +14,7 @@ function createApp({ db, config }) {
   const store = createStore(db);
   const auth = createAuth({ store, config });
   const limiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 20 });
-  const ctx = { store, auth, config, limiter, rules: { seatsPerMatch: SEATS_PER_MATCH, pointsByPlace: POINTS_BY_PLACE } };
+  const ctx = { store, auth, config, limiter, rules: { seatsPerMatch: SEATS_PER_MATCH, pointsByPlace: POINTS_BY_PLACE, minHumansPhysical: MIN_HUMANS_PHYSICAL } };
 
   const app = express();
   app.disable('x-powered-by');

@@ -6,6 +6,7 @@ Accounts, a live leaderboard and an admin panel for our game night.
 - **Points:** 1st place = **2 pts**, 2nd place = **1 pt**, 3rd and 4th = 0.
 - **Admins** record results (digital or physical table games), edit or void matches, add or remove points by hand, and manage players and games.
 - **No 2-player farming:** every match has exactly **4 seats**. Seats without a person are **bots**. Bots take places but never score, so two people playing alone can't automatically collect 1st + 2nd.
+- **Physical table games** have no bots. They need **at least 3 real people**, and empty seats are always the last places.
 - **TV mode** (`#/tv`): a big, auto-refreshing leaderboard to put on a screen.
 - **Game API:** digital games can report results automatically.
 
@@ -57,15 +58,20 @@ See `.env.example`.
 - A seat with no player is a bot. A bot can finish in any place but always gets 0 points.
   *Example:* 2 people + 2 bots, a bot wins. The best human is 2nd and gets 1 point, not 2.
 - A match needs at least one human, and a person can only sit in one seat.
+- **Physical games** need at least 3 real people, and any empty seat must come after every person.
+  3 people: 1st = 2, 2nd = 1, 3rd = 0. A 2-person physical game is rejected. (Admins can still give points by hand as an adjustment.)
+- **Digital games** are entered by an admin in the panel, with bots in the empty seats (1 to 3 people is fine).
 - Points are saved per seat when a match is recorded. Editing a match rewrites its seats, so the leaderboard updates on its own.
 - **Voiding** a match removes its points but keeps it in the history, so it can be restored.
 - **Adjustments** are manual +/- points with a reason (bonuses, penalties, physical games you don't want to record seat by seat). They can be undone.
 - **Ranking:** points, then number of 1st places, then 2nd places. Players tied on all three share a rank, and fewer games played lists first.
 - Every admin change is written to the **activity log** (Admin → Settings & log).
 
-To change the rules, edit `SEATS_PER_MATCH` and `POINTS_BY_PLACE` in `src/config.js`. Points already recorded don't change retroactively.
+To change the rules, edit `SEATS_PER_MATCH`, `POINTS_BY_PLACE` and `MIN_HUMANS_PHYSICAL` in `src/config.js`. Points already recorded don't change retroactively.
 
-## Game API (for digital games)
+## Game API (optional, for digital games)
+
+Not needed for the test evening, where admins type in results. It's disabled unless `GAME_API_KEY` is set.
 
 ```http
 POST /api/integration/matches

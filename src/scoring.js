@@ -1,6 +1,6 @@
 'use strict';
 
-const { SEATS_PER_MATCH, POINTS_BY_PLACE } = require('./config');
+const { SEATS_PER_MATCH, POINTS_BY_PLACE, MIN_HUMANS_PHYSICAL } = require('./config');
 
 class ValidationError extends Error {
   constructor(message) {
@@ -31,8 +31,10 @@ function pointsForPlace(place) {
  *  - at least one human
  *  - a human appears at most once
  *  - bots never receive points
+ *  - physical games (kind = 'physical'): at least MIN_HUMANS_PHYSICAL real
+ *    players, and empty seats only in the last places
  */
-function normalizeSeats(rawSeats, { fillWithBots = false } = {}) {
+function normalizeSeats(rawSeats, { fillWithBots = false, kind = 'digital' } = {}) {
   if (!Array.isArray(rawSeats) || rawSeats.length === 0) {
     throw new ValidationError('A match needs at least one seat.');
   }
@@ -77,6 +79,21 @@ function normalizeSeats(rawSeats, { fillWithBots = false } = {}) {
   }
 
   if (usedUsers.size === 0) throw new ValidationError('A match needs at least one human player.');
+
+  seats.sort((a, b) => a.place - b.place);
+
+  if (kind === 'physical') {
+    if (usedUsers.size < MIN_HUMANS_PHYSICAL) {
+      throw new ValidationError(
+        `Physical games need at least ${MIN_HUMANS_PHYSICAL} real players to count (this one has ${usedUsers.size}).`
+      );
+    }
+    // No real bots at a table: empty seats must come after every person.
+    const lastHuman = Math.max(...seats.filter((s) => !s.isBot).map((s) => s.place));
+    if (seats.some((s) => s.isBot && s.place < lastHuman)) {
+      throw new ValidationError('In a physical game, the empty seats must be the last places.');
+    }
+  }
 
   return seats
     .sort((a, b) => a.place - b.place)

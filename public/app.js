@@ -204,7 +204,7 @@
     const pts = Object.entries(rules.pointsByPlace)
       .map(([place, p]) => `<span class="badge">${PLACE_LABEL[place]} = ${ptsLabel(p)}</span>`)
       .join('');
-    return `<div class="rules">${pts}<span class="badge" title="Seats without a player are filled with bots. Bots take placements but never get points.">🤖 Every match has ${rules.seatsPerMatch} seats. Empty seats are bots.</span></div>`;
+    return `<div class="rules">${pts}<span class="badge" title="Seats without a player are filled with bots. Bots take placements but never get points.">🤖 Every match has ${rules.seatsPerMatch} seats. Empty seats are bots.</span><span class="badge physical">Physical games: ${rules.minHumansPhysical}+ players</span></div>`;
   }
 
   // ---------------------------------------------------------------- views
@@ -438,8 +438,9 @@
           Any seat without a player is a <strong>bot</strong>.</p>
           <p class="small">Bots take up places but <strong>never get points</strong>. If 2 people play with 2 bots and a bot wins,
           the best human is 2nd and gets 1 point.</p>
-          <p class="small">For physical games with fewer than ${seatCount} people, put the bot/empty seats where you think they belong,
-          or record it as a manual adjustment on the <a href="#/admin/points">Points</a> tab.</p>
+          <p class="small"><strong>Physical games</strong> have no bots. They need at least
+          <strong>${state.meta.rules.minHumansPhysical} real people</strong>, and empty seats must be the last places.
+          With 3 people: 1st = 2, 2nd = 1, 3rd = 0. A 2-person physical game doesn't score.</p>
         </aside>
       </div>`;
 
@@ -463,13 +464,24 @@
         row.classList.toggle('is-bot', !seat.userId);
         const ptsEl = row.querySelector('.seat-points');
         const p = seat.userId ? points[place] || 0 : 0;
-        ptsEl.textContent = seat.userId ? ptsLabel(p) : 'bot · 0';
+        const isPhysical = (activeGames.find((g) => String(g.id) === form.elements.gameId.value) || {}).kind === 'physical';
+        ptsEl.textContent = seat.userId ? ptsLabel(p) : isPhysical ? 'empty' : 'bot · 0';
         ptsEl.classList.toggle('scoring', p > 0);
       });
+      const game = activeGames.find((g) => String(g.id) === form.elements.gameId.value);
+      const physical = game && game.kind === 'physical';
+      const minHumans = state.meta.rules.minHumansPhysical;
+      const lastHuman = Math.max(0, ...chosen.map((s) => s.place));
       const msgs = [];
       if (chosen.length === 0) msgs.push('Pick at least one player.');
       if (dupes.length) msgs.push('The same player is in more than one seat.');
-      if (chosen.length > 0 && chosen.length < seatCount) {
+      if (physical && chosen.length > 0 && chosen.length < minHumans) {
+        msgs.push(`Physical games need at least ${minHumans} real players to count.`);
+      } else if (physical && seats.some((s) => !s.userId && s.place < lastHuman)) {
+        msgs.push('In a physical game, the empty seats must be the last places.');
+      } else if (physical && chosen.length > 0 && chosen.length < seatCount) {
+        msgs.push(`${seatCount - chosen.length} empty seat(s) at the end. That's fine for a physical game.`);
+      } else if (chosen.length > 0 && chosen.length < seatCount) {
         msgs.push(`${seatCount - chosen.length} seat(s) are bots. Bots get no points, but the places they finish in still count.`);
       }
       warning.innerHTML = msgs.length ? `<div class="warn-box small">${msgs.map(esc).join('<br>')}</div>` : '';

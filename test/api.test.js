@@ -94,12 +94,14 @@ test('full game-night flow', async (t) => {
 
   let users;
   let catan;
+  let uno;
   await t.test('admin creates games', async () => {
     let r = await admin.post('/api/admin/games', { name: 'Catan', kind: 'physical' });
     assert.equal(r.status, 201);
     catan = r.data.game;
     r = await admin.post('/api/admin/games', { name: 'Uno Online', kind: 'digital' });
     assert.equal(r.status, 201);
+    uno = r.data.game;
     r = await admin.post('/api/admin/games', { name: 'catan', kind: 'physical' });
     assert.equal(r.status, 400, 'duplicate names rejected');
     users = Object.fromEntries((await admin.get('/api/admin/users')).data.users.map((u) => [u.username, u.id]));
@@ -108,7 +110,7 @@ test('full game-night flow', async (t) => {
   let matchId;
   await t.test('admin records a 4-seat match; 1st = 2 pts, 2nd = 1 pt', async () => {
     let r = await admin.post('/api/admin/matches', {
-      gameId: catan.id,
+      gameId: uno.id,
       seats: [
         { place: 1, userId: users.Ali },
         { place: 2, userId: users.Sara },
@@ -129,11 +131,25 @@ test('full game-night flow', async (t) => {
 
   await t.test('a match must have exactly 4 seats (no 2-player farming)', async () => {
     const r = await admin.post('/api/admin/matches', {
-      gameId: catan.id,
+      gameId: uno.id,
       seats: [{ place: 1, userId: users.Ali }, { place: 2, userId: users.Sara }],
     });
     assert.equal(r.status, 400);
     assert.match(r.data.error, /bots/);
+  });
+
+  await t.test('physical games need 3+ real players with empty seats last', async () => {
+    const bot = (place) => ({ place, userId: null });
+    let r = await admin.post('/api/admin/matches', {
+      gameId: catan.id, seats: [{ place: 1, userId: users.Ali }, { place: 2, userId: users.Sara }, bot(3), bot(4)],
+    });
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /at least 3 real players/);
+
+    // A digital match can't be switched to a physical game if it breaks the rule.
+    const { matches } = (await admin.get('/api/admin/matches')).data;
+    r = await admin.put(`/api/admin/matches/${matches[0].id}`, { gameId: catan.id });
+    assert.equal(r.status, 400);
   });
 
   await t.test('editing a match recomputes the leaderboard', async () => {

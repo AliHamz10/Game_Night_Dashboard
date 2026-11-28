@@ -13,6 +13,11 @@ const SEATS_PER_MATCH = 4;
 // Points awarded per placement. Places not listed award 0.
 const POINTS_BY_PLACE = Object.freeze({ 1: 2, 2: 1, 3: 0, 4: 0 });
 
+// Physical table games have no real bots. They only count with at least this
+// many real people, and the empty seats are always the last places
+// (3 people: 1st = 2, 2nd = 1, 3rd = 0).
+const MIN_HUMANS_PHYSICAL = 3;
+
 function loadConfig(env = process.env) {
   return {
     port: Number(env.PORT) || 3000,
@@ -30,4 +35,4 @@ function loadConfig(env = process.env) {
   };
 }
 
-module.exports = { SEATS_PER_MATCH, POINTS_BY_PLACE, loadConfig };
+module.exports = { SEATS_PER_MATCH, POINTS_BY_PLACE, MIN_HUMANS_PHYSICAL, loadConfig };

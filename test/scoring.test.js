@@ -53,3 +53,24 @@ test('rejects duplicate places, duplicate players, bad places, too many seats, n
   assert.throws(() => normalizeSeats(bots(4)), /at least one human/);
   assert.throws(() => normalizeSeats([]), /at least one seat/);
 });
+
+test('physical games: at least 3 humans, empty seats only at the end', () => {
+  const physical = { kind: 'physical' };
+  assert.throws(
+    () => normalizeSeats([{ place: 1, userId: 1 }, { place: 2, userId: 2 }, { place: 3, bot: true }, { place: 4, bot: true }], physical),
+    /at least 3 real players/
+  );
+  assert.throws(
+    () => normalizeSeats([{ place: 1, bot: true }, { place: 2, userId: 1 }, { place: 3, userId: 2 }, { place: 4, userId: 3 }], physical),
+    /last places/
+  );
+  const three = normalizeSeats([{ place: 1, userId: 1 }, { place: 2, userId: 2 }, { place: 3, userId: 3 }, { place: 4, bot: true }], physical);
+  assert.deepEqual(three.map((s) => s.points), [2, 1, 0, 0]);
+  const four = normalizeSeats([1, 2, 3, 4].map((n) => ({ place: n, userId: n })), physical);
+  assert.deepEqual(four.map((s) => s.points), [2, 1, 0, 0]);
+});
+
+test('digital games still allow 1 human with 3 bots', () => {
+  const seats = normalizeSeats([{ place: 1, userId: 1 }], { fillWithBots: true, kind: 'digital' });
+  assert.deepEqual(seats.map((s) => s.points), [2, 0, 0, 0]);
+});

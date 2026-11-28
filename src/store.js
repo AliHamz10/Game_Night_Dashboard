@@ -180,13 +180,13 @@ function createStore(db) {
 
   // -------------------------------------------------------------- matches
   /** Resolve seats to userIds, check those users exist and are active, then apply scoring rules. */
-  function resolveSeats(rawSeats, opts) {
+  function resolveSeats(rawSeats, { allowInactiveIds = new Set(), ...opts } = {}) {
     const seats = normalizeSeats(rawSeats, opts);
     for (const s of seats) {
       if (s.isBot) continue;
       const u = getUserById(s.userId);
       if (!u) throw new ValidationError(`Player #${s.userId} does not exist.`);
-      if (!u.is_active) throw new ValidationError(`${u.username} is deactivated.`);
+      if (!u.is_active && !allowInactiveIds.has(u.id)) throw new ValidationError(`${u.username} is deactivated.`);
     }
     return seats;
   }
@@ -211,7 +211,7 @@ function createStore(db) {
         const existing = q('SELECT id FROM matches WHERE external_id = ?').get(externalId);
         if (existing) return { match: getMatch(existing.id), duplicate: true };
       }
-      const seats = resolveSeats(rawSeats, { fillWithBots });
+      const seats = resolveSeats(rawSeats, { fillWithBots, kind: game.kind });
       const { lastInsertRowid } = q(
         `INSERT INTO matches (game_id, source, external_id, notes, played_at, created_by)
          VALUES (?, ?, ?, ?, COALESCE(?, strftime('%Y-%m-%dT%H:%M:%fZ','now')), ?)`
@@ -229,11 +229,15 @@ function createStore(db) {
       const before = getMatch(id);
       if (!before) throw new NotFoundError('Match not found.');
       const nextGameId = gameId ?? before.game.id;
-      requireGame(nextGameId);
+      const game = requireGame(nextGameId);
+      // Re-check the seats against the (possibly new) game's rules.
+      const seatsToCheck = rawSeats ?? before.seats.map((s) => ({ place: s.place, userId: s.userId, bot: s.isBot }));
+      const alreadyIn = new Set(before.seats.filter((s) => !s.isBot).map((s) => s.userId));
+      const seats = resolveSeats(seatsToCheck, { kind: game.kind, allowInactiveIds: alreadyIn });
       q(
         `UPDATE matches SET game_id = ?, notes = ?, played_at = ?, updated_at = ? WHERE id = ?`
       ).run(nextGameId, notes ?? before.notes, playedAt ?? before.playedAt, now(), id);
-      if (rawSeats) writeSeats(id, resolveSeats(rawSeats, {}));
+      writeSeats(id, seats);
       const after = getMatch(id);
       audit(actorId, 'match.update', {
         matchId: id,
