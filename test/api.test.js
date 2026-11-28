@@ -10,16 +10,34 @@ const { loadConfig } = require('../src/config');
 
 const GAME_KEY = 'test-game-key';
 
+/**
+ * Embedded Postgres in memory by default. Set TEST_DATABASE_URL (a server
+ * where we may CREATE DATABASE) to run against real Postgres via `pg`.
+ */
+async function testDatabase() {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) return { pgliteDir: 'memory://' };
+  const { Client } = require('pg');
+  const name = `gn_test_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
+  const admin = new Client({ connectionString: url });
+  await admin.connect();
+  await admin.query(`CREATE DATABASE ${name}`);
+  await admin.end();
+  const u = new URL(url);
+  u.pathname = `/${name}`;
+  return { databaseUrl: u.toString() };
+}
+
 async function startServer() {
-  const db = openDatabase(':memory:');
+  const db = await openDatabase(await testDatabase());
   const config = { ...loadConfig({}), gameApiKey: GAME_KEY };
-  createStore(db).createUser({ username: 'admin', passwordHash: hashPassword('adminpass'), isAdmin: true });
+  await createStore(db).createUser({ username: 'admin', passwordHash: hashPassword('adminpass'), isAdmin: true });
   const { app } = createApp({ db, config });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   const base = `http://127.0.0.1:${server.address().port}`;
-  return { base, close: () => new Promise((r) => server.close(r)) };
+  return { base, close: () => new Promise((r) => server.close(r)).then(() => db.close()) };
 }
 
 /** Minimal cookie-keeping client. */

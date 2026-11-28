@@ -10,18 +10,32 @@ Accounts, a live leaderboard and an admin panel for our game night.
 - **TV mode** (`#/tv`): a big, auto-refreshing leaderboard to put on a screen.
 - **Game API:** digital games can report results automatically.
 
-## Quick start
+## Deploy to Vercel
 
-Needs **Node.js 22.5+**. It uses Node's built-in SQLite, so there are no native modules to compile.
+The app runs on Vercel as static files plus one serverless function (`api/index.js`). Vercel's disk is wiped between requests, so data lives in a hosted **Postgres** database (Neon, free tier, one click from Vercel).
+
+1. **Import the repo:** in Vercel, go to **Add New → Project**, pick `Game_Night_Dashboard`, and keep the defaults (no framework, no build command). `vercel.json` handles the rest.
+2. **Add a database:** in the project, open **Storage → Create Database → Neon (Postgres)** and connect it to the project. This sets `DATABASE_URL` automatically.
+3. **Set environment variables** (Settings → Environment Variables):
+   - `ADMIN_USERNAME`, for example `admin`
+   - `ADMIN_PASSWORD`: a strong password
+4. **Redeploy** (Deployments → ⋯ → Redeploy) so the new variables apply.
+5. Open the site, log in as the admin, add tonight's games under **Admin → Games**, and share `https://<your-site>/#/register`.
+
+The database tables are created automatically on the first request. Every push to the connected branch deploys again by itself.
+
+**Custom domain:** Settings → Domains.
+
+## Run locally
+
+Needs **Node.js 20+**. With no `DATABASE_URL`, it uses an embedded Postgres (PGlite) stored in `data/pglite/`, so there's nothing to install.
 
 ```bash
 npm install
 ADMIN_USERNAME=admin ADMIN_PASSWORD='choose-a-password' npm start
 ```
 
-Open http://localhost:3000, log in as the admin, add tonight's games under **Admin → Games**, and share the URL so people can register.
-
-Data is stored in `data/gamenight.db` (one SQLite file). Back it up by copying the file.
+Open http://localhost:3000. To use a real Postgres instead, set `DATABASE_URL`.
 
 ### Docker
 
@@ -35,15 +49,13 @@ docker run -p 3000:3000 -v gamenight-data:/app/data \
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `PORT` | `3000` | HTTP port |
-| `DB_PATH` | `data/gamenight.db` | SQLite file location |
+| `DATABASE_URL` | — | Postgres connection string (set by Vercel's Neon integration; `POSTGRES_URL` also works). **Required on Vercel.** |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | — | Creates this admin on first start (or promotes an existing user). The password is only set at creation, so changing it in the app sticks. |
-| `GAME_API_KEY` | — | Enables the game API. Without it the API returns 503. |
-| `COOKIE_SECURE` | `false` | Set `true` when served over HTTPS |
-| `TRUST_PROXY` | `false` | Set `true` behind nginx, Render, Fly or similar so client IPs and HTTPS are detected |
+| `PGLITE_DIR` | `data/pglite` | Where the embedded database lives when there's no `DATABASE_URL` (local only) |
+| `PORT` | `3000` | HTTP port (local / Docker) |
+| `GAME_API_KEY` | — | Enables the optional game API |
+| `COOKIE_SECURE` / `TRUST_PROXY` | `false` | Set `true` behind HTTPS / a proxy. Both are on automatically on Vercel. |
 | `SESSION_DAYS` | `14` | How long a login lasts |
-
-See `.env.example`.
 
 ## How scoring works
 
@@ -118,7 +130,7 @@ Content-Type: application/json
 
 - Passwords are hashed with scrypt. Sessions are random tokens, stored hashed, in `HttpOnly; SameSite=Lax` cookies.
 - Cross-origin writes are rejected (Origin check), and there is a strict Content-Security-Policy.
-- Login and registration are rate limited (20 attempts per 10 minutes per IP and name).
+- Login and registration are rate limited (20 attempts per 10 minutes per IP and name), stored in the database so it works across serverless instances.
 - Deactivating a player or resetting their password logs them out everywhere.
 - Admins can't demote or deactivate themselves, so you can't lock yourself out.
 
@@ -126,17 +138,21 @@ Content-Type: application/json
 
 ```bash
 npm run dev   # restarts on file changes
-npm test      # unit + API tests (node:test, in-memory DB)
+npm test      # unit + API tests against embedded Postgres
+TEST_DATABASE_URL=postgres://user@localhost:5432/postgres npm test   # against a real Postgres
 ```
 
 ```
-server.js            entry point, admin bootstrap
-src/config.js        rules (seats, points) + env config
+api/index.js         Vercel serverless entry
+server.js            local / Docker entry
+vercel.json          Vercel routing, function config, security headers
+src/bootstrap.js     open DB, migrate, create admin, build app
+src/config.js        rules (seats, points, physical minimum) + env config
 src/scoring.js       seat validation and points (pure functions)
-src/db.js            SQLite connection + migrations
+src/db.js            Postgres (pg) / PGlite executors + migrations
 src/store.js         all SQL / data access
-src/auth.js          password hashing, sessions, rate limiting
+src/auth.js          password hashing, sessions
 src/routes/          public, auth, admin, integration endpoints
-public/              frontend (vanilla JS, no build step)
+public/              frontend (vanilla JS + CSS, no build step)
 test/                tests
 ```

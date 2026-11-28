@@ -69,24 +69,24 @@ function createAuth({ store, config }) {
     return `Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
   }
 
-  function startSession(req, res, userId) {
+  async function startSession(req, res, userId) {
     const token = crypto.randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + maxAgeMs).toISOString();
-    store.createSession(hashToken(token), userId, expiresAt);
+    await store.createSession(hashToken(token), userId, expiresAt);
     res.append('Set-Cookie', `${SESSION_COOKIE}=${token}; Max-Age=${Math.floor(maxAgeMs / 1000)}; ${cookieAttrs(req)}`);
   }
 
-  function endSession(req, res) {
-    if (req.sessionTokenHash) store.deleteSession(req.sessionTokenHash);
+  async function endSession(req, res) {
+    if (req.sessionTokenHash) await store.deleteSession(req.sessionTokenHash);
     res.append('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs(req)}`);
   }
 
   /** Attaches req.user (raw DB row) when a valid session cookie is present. */
-  function loadUser(req, _res, next) {
+  async function loadUser(req, _res, next) {
     const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
     if (token) {
       const tokenHash = hashToken(token);
-      const user = store.getSessionUser(tokenHash);
+      const user = await store.getSessionUser(tokenHash);
       if (user) {
         req.user = user;
         req.sessionTokenHash = tokenHash;
@@ -120,37 +120,8 @@ function createAuth({ store, config }) {
   return { startSession, endSession, loadUser, requireUser, requireAdmin, requireGameKey };
 }
 
-// ------------------------------------------------------------ rate limit
-/**
- * Small in-memory limiter for login/registration attempts. Good enough for a
- * single-process event app; resets on restart.
- */
-function createRateLimiter({ windowMs, max }) {
-  const hits = new Map();
-  function prune(now) {
-    for (const [key, entry] of hits) if (entry.resetAt <= now) hits.delete(key);
-  }
-  return {
-    /** Returns true if the action is allowed, and records the attempt. */
-    hit(key) {
-      const now = Date.now();
-      if (hits.size > 10000) prune(now);
-      let entry = hits.get(key);
-      if (!entry || entry.resetAt <= now) {
-        entry = { count: 0, resetAt: now + windowMs };
-        hits.set(key, entry);
-      }
-      entry.count += 1;
-      return entry.count <= max;
-    },
-    reset(key) {
-      hits.delete(key);
-    },
-  };
-}
-
 module.exports = {
   hashPassword, verifyPassword, DUMMY_HASH,
   validateUsername, validatePassword,
-  createAuth, createRateLimiter, SESSION_COOKIE,
+  createAuth, SESSION_COOKIE,
 };

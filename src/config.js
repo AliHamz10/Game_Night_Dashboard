@@ -21,16 +21,21 @@ const MIN_HUMANS_PHYSICAL = 3;
 function loadConfig(env = process.env) {
   return {
     port: Number(env.PORT) || 3000,
-    dbPath: env.DB_PATH || 'data/gamenight.db',
+    // Postgres connection string. On Vercel, the Neon integration sets
+    // DATABASE_URL (or POSTGRES_URL). Without it, an embedded Postgres
+    // (PGlite) stores data in PGLITE_DIR — fine locally, not on serverless.
+    databaseUrl: env.DATABASE_URL || env.POSTGRES_URL || '',
+    pgliteDir: env.PGLITE_DIR || 'data/pglite',
+    onVercel: !!env.VERCEL,
     // Optional bootstrap admin. Created (or promoted) on startup if both are set.
     adminUsername: env.ADMIN_USERNAME || '',
     adminPassword: env.ADMIN_PASSWORD || '',
     // Shared secret that digital games use to report results automatically.
     gameApiKey: env.GAME_API_KEY || '',
     // Set to "true" when served over HTTPS so cookies get the Secure flag.
-    cookieSecure: env.COOKIE_SECURE === 'true',
+    cookieSecure: env.COOKIE_SECURE === 'true' || !!env.VERCEL,
     // Set when running behind a reverse proxy (nginx, Render, Fly, ...).
-    trustProxy: env.TRUST_PROXY === 'true',
+    trustProxy: env.TRUST_PROXY === 'true' || !!env.VERCEL,
     sessionDays: Number(env.SESSION_DAYS) || 14,
   };
 }

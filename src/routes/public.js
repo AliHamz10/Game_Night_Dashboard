@@ -7,25 +7,39 @@ const { parseId } = require('./util');
 module.exports = function publicRoutes({ store, rules }) {
   const r = express.Router();
 
-  r.get('/meta', (req, res) => {
+  r.get('/meta', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     res.json({
       rules,
-      registrationOpen: store.getSettings().registrationOpen,
+      registrationOpen: (await store.getSettings()).registrationOpen,
       user: req.user ? store.publicUser(req.user) : null,
     });
   });
 
-  r.get('/leaderboard', (_req, res) => {
-    res.json({ leaderboard: store.leaderboard(), updatedAt: new Date().toISOString() });
+  r.get('/leaderboard', async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const [leaderboard, stats] = await Promise.all([store.leaderboard(), store.stats()]);
+    res.json({
+      leaderboard,
+      stats: {
+        players: stats.players,
+        matches: stats.matches,
+        gamesPlayed: stats.games_played,
+        pointsAwarded: stats.points_awarded,
+      },
+      updatedAt: new Date().toISOString(),
+    });
   });
 
-  r.get('/matches/recent', (req, res) => {
+  r.get('/matches/recent', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     const limit = Math.min(Number(req.query.limit) || 20, 100);
-    res.json({ matches: store.listMatches({ limit }) });
+    res.json({ matches: await store.listMatches({ limit }) });
   });
 
-  r.get('/players/:id', (req, res) => {
-    res.json(store.playerProfile(parseId(req.params.id)));
+  r.get('/players/:id', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(await store.playerProfile(parseId(req.params.id)));
   });
 
   return r;

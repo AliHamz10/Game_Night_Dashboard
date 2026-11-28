@@ -27,23 +27,24 @@ const { optionalText, requiredText, optionalDate } = require('./util');
 module.exports = function integrationRoutes({ store, auth }) {
   const r = express.Router();
 
-  r.post('/matches', auth.requireGameKey, (req, res) => {
+  r.post('/matches', auth.requireGameKey, async (req, res) => {
     const body = req.body || {};
     const gameName = requiredText(body.game, { max: 60, field: 'game' });
-    const game = store.getGameByName(gameName);
+    const game = await store.getGameByName(gameName);
     if (!game) throw new ValidationError(`Unknown game "${gameName}". An admin must add it first.`);
     if (!Array.isArray(body.seats)) throw new ValidationError('seats must be an array.');
 
-    const seats = body.seats.map((s) => {
-      if (s?.bot === true) return { place: s.place, bot: true };
+    const seats = [];
+    for (const s of body.seats) {
+      if (s?.bot === true) { seats.push({ place: s.place, bot: true }); continue; }
       const name = String(s?.username ?? '').trim();
       if (!name) throw new ValidationError('Each seat needs a username or "bot": true.');
-      const user = store.getUserByUsername(name);
+      const user = await store.getUserByUsername(name);
       if (!user) throw new ValidationError(`Unknown player "${name}".`);
-      return { place: s.place, userId: user.id };
-    });
+      seats.push({ place: s.place, userId: user.id });
+    }
 
-    const { match, duplicate } = store.createMatch(null, {
+    const { match, duplicate } = await store.createMatch(null, {
       gameId: game.id,
       seats,
       notes: optionalText(body.notes, { max: 500, field: 'notes' }) ?? '',

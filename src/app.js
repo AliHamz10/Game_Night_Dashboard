@@ -3,7 +3,7 @@
 const path = require('node:path');
 const express = require('express');
 const { createStore } = require('./store');
-const { createAuth, createRateLimiter } = require('./auth');
+const { createAuth } = require('./auth');
 const { SEATS_PER_MATCH, POINTS_BY_PLACE, MIN_HUMANS_PHYSICAL } = require('./config');
 const publicRoutes = require('./routes/public');
 const authRoutes = require('./routes/auth');
@@ -13,8 +13,7 @@ const integrationRoutes = require('./routes/integration');
 function createApp({ db, config }) {
   const store = createStore(db);
   const auth = createAuth({ store, config });
-  const limiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 20 });
-  const ctx = { store, auth, config, limiter, rules: { seatsPerMatch: SEATS_PER_MATCH, pointsByPlace: POINTS_BY_PLACE, minHumansPhysical: MIN_HUMANS_PHYSICAL } };
+  const ctx = { store, auth, config, rules: { seatsPerMatch: SEATS_PER_MATCH, pointsByPlace: POINTS_BY_PLACE, minHumansPhysical: MIN_HUMANS_PHYSICAL } };
 
   const app = express();
   app.disable('x-powered-by');
@@ -26,7 +25,7 @@ function createApp({ db, config }) {
     res.set('X-Frame-Options', 'DENY');
     res.set(
       'Content-Security-Policy',
-      "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+      "default-src 'self'; img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     );
     next();
   });
@@ -65,10 +64,6 @@ function createApp({ db, config }) {
     if (status === 500) console.error(err);
     res.status(status).json({ error: status === 500 ? 'Something went wrong.' : err.message });
   });
-
-  // Periodically drop expired sessions.
-  const timer = setInterval(() => store.purgeExpiredSessions(), 60 * 60 * 1000);
-  timer.unref();
 
   return { app, store };
 }

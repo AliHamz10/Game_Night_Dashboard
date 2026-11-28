@@ -1,15 +1,18 @@
 'use strict';
 
-/* Game Night Dashboard: single-page frontend, no build step.
- * Routing is hash-based (#/, #/login, #/admin/record, ...).
- * All user-provided text goes through esc() before reaching innerHTML. */
+/* Game Night: single-page frontend, no build step.
+ * Hash routing (#/, #/login, #/admin/record, ...).
+ * All user-provided text goes through esc() before reaching innerHTML.
+ * Inline style attributes are blocked by CSP; dynamic values are applied
+ * afterwards via CSSOM (see applyDynamic). */
 
 (() => {
   const $app = document.getElementById('app');
   const $nav = document.getElementById('nav');
+  const $menuBtn = document.getElementById('menu-btn');
   const $toasts = document.getElementById('toasts');
 
-  const state = { meta: null, timers: [] };
+  const state = { meta: null, timers: [], lastRender: '' };
 
   // ---------------------------------------------------------------- utils
   const esc = (v) =>
@@ -18,12 +21,55 @@
   const PLACE_LABEL = { 1: '1st', 2: '2nd', 3: '3rd', 4: '4th' };
   const MEDAL = { 1: '🥇', 2: '🥈', 3: '🥉' };
 
+  const ICON = {
+    trophy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>',
+    users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    dice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1"/><circle cx="15.5" cy="15.5" r="1"/><circle cx="12" cy="12" r="1"/></svg>',
+    star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
+    gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+    tv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="15" rx="2"/><path d="M17 2l-5 5-5-5"/></svg>',
+    adjust: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>',
+  };
+
+  /** Stable, well-spread hue per name (FNV-1a hash, scattered by the golden angle). */
+  function hue(name) {
+    let h = 0x811c9dc5;
+    for (const ch of String(name).toLowerCase()) h = Math.imul(h ^ ch.codePointAt(0), 16777619) >>> 0;
+    return Math.round(((h % 1000) * 137.508) % 360);
+  }
+
+  function initials(name) {
+    const parts = String(name).trim().split(/[\s_.-]+/).filter(Boolean);
+    const chars = parts.length > 1 ? [...parts[0]][0] + [...parts[1]][0] : [...String(name)].slice(0, 2).join('');
+    return esc(chars);
+  }
+
+  const avatar = (name, size = '') => `<span class="avatar ${size}" data-hue="${hue(name)}" aria-hidden="true">${initials(name)}</span>`;
+  const botAvatar = (size = '') => `<span class="avatar bot ${size}" aria-hidden="true">🤖</span>`;
+
+  /** Apply CSSOM values that can't be inline styles under the CSP. */
+  function applyDynamic(root = document) {
+    root.querySelectorAll('[data-hue]').forEach((el) => el.style.setProperty('--h', el.dataset.hue));
+    const bars = root.querySelectorAll('[data-w]');
+    // next frame so width transitions animate from 0
+    requestAnimationFrame(() => bars.forEach((el) => el.style.setProperty('--w', `${el.dataset.w}%`)));
+  }
+
+  function timeAgo(iso) {
+    const d = new Date(iso);
+    const s = Math.round((Date.now() - d.getTime()) / 1000);
+    if (s < 45) return 'just now';
+    if (s < 3600) return `${Math.round(s / 60)}m ago`;
+    if (s < 6 * 3600) return `${Math.round(s / 3600)}h ago`;
+    return fmtTime(iso);
+  }
+
   function fmtTime(iso) {
     const d = new Date(iso);
-    const today = new Date();
-    const sameDay = d.toDateString() === today.toDateString();
     const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    return sameDay ? time : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`;
+    return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`;
   }
 
   function toLocalInput(iso) {
@@ -38,9 +84,13 @@
   function toast(message, type = 'ok') {
     const el = document.createElement('div');
     el.className = `toast ${type === 'error' ? 'error' : ''}`;
-    el.textContent = message;
+    el.innerHTML = `<span class="ticon">${type === 'error' ? '!' : '✓'}</span><span></span>`;
+    el.lastChild.textContent = message;
     $toasts.appendChild(el);
-    setTimeout(() => el.remove(), type === 'error' ? 6000 : 3500);
+    setTimeout(() => {
+      el.classList.add('leaving');
+      setTimeout(() => el.remove(), 260);
+    }, type === 'error' ? 6000 : 3200);
   }
 
   async function api(method, path, body) {
@@ -69,12 +119,18 @@
     state.timers = [];
   }
 
+  /** Render into #app, skipping if identical (keeps auto-refresh calm). */
+  function render(html) {
+    if (html === state.lastRender) return false;
+    state.lastRender = html;
+    $app.innerHTML = html;
+    applyDynamic($app);
+    return true;
+  }
+
   const me = () => state.meta && state.meta.user;
   const isAdmin = () => !!(me() && me().isAdmin);
-
-  function formData(form) {
-    return Object.fromEntries(new FormData(form).entries());
-  }
+  const formData = (form) => Object.fromEntries(new FormData(form).entries());
 
   /** Wire a <form> to an async handler with error display and busy state. */
   function onSubmit(form, handler) {
@@ -107,27 +163,43 @@
   // ------------------------------------------------------------------ nav
   function renderNav() {
     const route = location.hash.slice(1) || '/';
-    const link = (href, label) =>
-      `<a href="#${href}" class="${route === href || (href !== '/' && route.startsWith(href)) ? 'active' : ''}">${label}</a>`;
+    const active = (href) => route === href || (href !== '/' && route.startsWith(href + '/'));
+    const link = (href, label, cls = '') => `<a href="#${href}" class="${cls} ${active(href) ? 'active' : ''}">${label}</a>`;
     const u = me();
     let html = link('/', 'Leaderboard') + link('/tv', 'TV mode');
     if (u) {
       if (u.isAdmin) html += link('/admin', 'Admin');
-      html += link(`/player/${u.id}`, `<span class="user-chip">${esc(u.username)}</span>`);
+      html += '<span class="nav-sep"></span>';
+      html += link(`/player/${u.id}`, `${avatar(u.username)}<span>${esc(u.username)}</span>`, 'me-chip');
       html += link('/account', 'Account');
-      html += `<button type="button" class="linklike" data-action="logout">Log out</button>`;
+      html += '<button type="button" class="navlink" data-action="logout">Log out</button>';
     } else {
+      html += '<span class="nav-sep"></span>';
       html += link('/login', 'Log in');
-      if (state.meta && state.meta.registrationOpen) html += link('/register', 'Register');
+      if (state.meta && state.meta.registrationOpen) html += link('/register', 'Join game night', 'nav-cta');
     }
     $nav.innerHTML = html;
+    applyDynamic($nav);
   }
 
+  function closeMenu() {
+    $nav.classList.remove('open');
+    $menuBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  $menuBtn.addEventListener('click', () => {
+    const open = !$nav.classList.contains('open');
+    $nav.classList.toggle('open', open);
+    $menuBtn.setAttribute('aria-expanded', String(open));
+  });
+
   $nav.addEventListener('click', async (e) => {
+    if (e.target.closest('a')) closeMenu();
     if (e.target.closest('[data-action="logout"]')) {
+      closeMenu();
       await api('POST', '/auth/logout').catch(() => {});
       await refreshMeta();
-      toast('Logged out.');
+      toast('Logged out. See you next round!');
       location.hash = '#/';
     }
   });
@@ -137,36 +209,45 @@
     const seats = m.seats
       .map((s) => {
         const who = s.isBot
-          ? `<span class="who bot">🤖 Bot</span>`
-          : `<a class="who" href="#/player/${s.userId}">${esc(s.username)}</a>`;
-        const pts = s.points ? `<span class="pts">+${s.points}</span>` : '';
-        return `<li><span class="place">${s.place}.</span>${who}${pts}</li>`;
+          ? `${botAvatar()}<span class="sname bot">Bot</span>`
+          : `${avatar(s.username)}<a class="sname" href="#/player/${s.userId}">${esc(s.username)}</a>`;
+        const pts = s.points ? `<span class="spts">+${s.points}</span>` : '';
+        return `<li class="pl-${s.place}"><span class="place">${s.place}</span>${who}${pts}</li>`;
       })
       .join('');
     return `
-      <div class="match">
+      <article class="match">
         <div class="match-head">
-          <span class="match-game">${esc(m.game.name)} <span class="badge ${esc(m.game.kind)}">${esc(m.game.kind)}</span>
-            ${showVoided && m.voided ? '<span class="badge voided">voided</span>' : ''}</span>
-          <span class="muted small">${fmtTime(m.playedAt)}</span>
+          <span class="match-game"><span class="gname">${esc(m.game.name)}</span>
+            <span class="chip ${esc(m.game.kind)}">${esc(m.game.kind)}</span>
+            ${showVoided && m.voided ? '<span class="chip voided">voided</span>' : ''}</span>
+          <span class="muted tiny" title="${esc(new Date(m.playedAt).toLocaleString())}">${timeAgo(m.playedAt)}</span>
         </div>
-        <ul class="seats">${seats}</ul>
-        ${m.notes ? `<div class="muted small">${esc(m.notes)}</div>` : ''}
-      </div>`;
+        <ul class="seat-list">${seats}</ul>
+        ${m.notes ? `<div class="note">${esc(m.notes)}</div>` : ''}
+      </article>`;
   }
 
   function podiumHtml(rows) {
     const spot = (place) => {
       const r = rows[place - 1];
       if (!r || r.points <= 0) {
-        return `<div class="podium-spot p${place} empty"><div class="medal">${MEDAL[place]}</div><div class="name">—</div><div class="pts">0</div></div>`;
+        return `
+          <div class="podium-spot p${place} empty">
+            <div class="who-col"><span class="avatar bot lg">?</span><span class="pname">Open spot</span><span class="pmeta">Win a game</span></div>
+            <div class="podium-block"><span class="pplace">${PLACE_LABEL[place]}</span><span class="ppts">–</span></div>
+          </div>`;
       }
+      const placeText = r.rank === place ? PLACE_LABEL[place] : `Tied ${PLACE_LABEL[r.rank]}`;
       return `
         <div class="podium-spot p${place}">
-          <div class="medal">${MEDAL[r.rank] || MEDAL[place]}</div>
-          <div class="name"><a href="#/player/${r.userId}">${esc(r.username)}</a></div>
-          <div class="pts">${r.points}</div>
-          <div class="muted small">${r.firsts}× 1st · ${r.seconds}× 2nd</div>
+          <div class="who-col">
+            ${place === 1 ? '<span class="crown" aria-hidden="true">👑</span>' : ''}
+            ${avatar(r.username, 'lg')}
+            <a class="pname" href="#/player/${r.userId}">${esc(r.username)}</a>
+            <span class="pmeta">${r.firsts}× 1st · ${r.seconds}× 2nd</span>
+          </div>
+          <div class="podium-block"><span class="pplace">${placeText}</span><span class="ppts">${r.points}<small>pts</small></span></div>
         </div>`;
     };
     return `<div class="podium">${spot(2)}${spot(1)}${spot(3)}</div>`;
@@ -174,26 +255,31 @@
 
   function leaderboardTable(rows, { compact = false } = {}) {
     if (rows.length === 0) {
-      return `<div class="empty-state"><div class="big">🎲</div><p>No players yet. ${state.meta && state.meta.registrationOpen ? '<a href="#/register">Register</a> to get on the board.' : ''}</p></div>`;
+      const reg = state.meta && state.meta.registrationOpen && !me();
+      return `<div class="empty-state"><div class="big">🎲</div><h3>No players yet</h3>
+        <p>${reg ? 'Be the first on the board.' : 'Results will show up here as games finish.'}</p>
+        ${reg ? '<a class="btn" href="#/register">Join game night</a>' : ''}</div>`;
     }
     const myId = me() && me().id;
+    const top = Math.max(1, ...rows.map((r) => r.points));
     const body = rows
       .map((r) => `
         <tr class="${r.userId === myId ? 'me' : ''}">
-          <td class="rank rank-${r.rank}">${r.rank}</td>
-          <td><a href="#/player/${r.userId}">${esc(r.username)}</a></td>
-          <td class="num points-cell">${r.points}</td>
-          <td class="num">${r.firsts}</td>
-          <td class="num">${r.seconds}</td>
-          ${compact ? '' : `<td class="num">${r.played}</td>`}
-          ${compact ? '' : `<td class="num muted">${r.adjustmentPoints ? signed(r.adjustmentPoints) : ''}</td>`}
+          <td><span class="rank-badge ${r.rank <= 3 ? 'r' + r.rank : ''}">${r.rank}</span></td>
+          <td><div class="who">${avatar(r.username)}<a class="name" href="#/player/${r.userId}">${esc(r.username)}</a>${r.userId === myId ? '<span class="chip you">you</span>' : ''}</div></td>
+          <td class="num hide-sm">${r.firsts}</td>
+          <td class="num hide-sm">${r.seconds}</td>
+          ${compact ? '' : `<td class="num hide-sm muted">${r.played}</td>`}
+          <td class="pts-col"><div class="ptsbar"><span class="track"><span class="fill" data-w="${Math.max(0, Math.round((r.points / top) * 100))}"></span></span><span class="val">${r.points}</span></div></td>
         </tr>`)
       .join('');
     return `
-      <div class="table-wrap"><table>
+      <div class="table-wrap"><table class="lb">
         <thead><tr>
-          <th>#</th><th>Player</th><th class="num">Points</th><th class="num">1st</th><th class="num">2nd</th>
-          ${compact ? '' : '<th class="num">Played</th><th class="num" title="Manual adjustments by admins">Adj.</th>'}
+          <th><span class="sr-only">Rank</span>#</th><th>Player</th>
+          <th class="num hide-sm" title="1st places">1st</th><th class="num hide-sm" title="2nd places">2nd</th>
+          ${compact ? '' : '<th class="num hide-sm">Played</th>'}
+          <th class="num">Points</th>
         </tr></thead>
         <tbody>${body}</tbody>
       </table></div>`;
@@ -201,10 +287,22 @@
 
   function rulesHtml() {
     const rules = state.meta.rules;
-    const pts = Object.entries(rules.pointsByPlace)
-      .map(([place, p]) => `<span class="badge">${PLACE_LABEL[place]} = ${ptsLabel(p)}</span>`)
-      .join('');
-    return `<div class="rules">${pts}<span class="badge" title="Seats without a player are filled with bots. Bots take placements but never get points.">🤖 Every match has ${rules.seatsPerMatch} seats. Empty seats are bots.</span><span class="badge physical">Physical games: ${rules.minHumansPhysical}+ players</span></div>`;
+    return `<div class="rules">
+      <span class="chip">🥇 1st = ${ptsLabel(rules.pointsByPlace[1])}</span>
+      <span class="chip">🥈 2nd = ${ptsLabel(rules.pointsByPlace[2])}</span>
+      <span class="chip" title="Seats without a player are bots. Bots take placements but never get points.">🤖 ${rules.seatsPerMatch} seats, empty = bots</span>
+      <span class="chip physical">🎲 Table games: ${rules.minHumansPhysical}+ players</span>
+    </div>`;
+  }
+
+  function statsHtml(stats) {
+    const tile = (label, value, icon) => `<div class="stat"><div class="icon">${ICON[icon]}</div><div class="label">${label}</div><div class="value">${value}</div></div>`;
+    return `<div class="stats">
+      ${tile('Players', stats.players, 'users')}
+      ${tile('Matches', stats.matches, 'dice')}
+      ${tile('Games played', stats.gamesPlayed, 'star')}
+      ${tile('Points won', stats.pointsAwarded, 'trophy')}
+    </div>`;
   }
 
   // ---------------------------------------------------------------- views
@@ -212,20 +310,24 @@
 
   views.leaderboard = async () => {
     const draw = async () => {
-      const [{ leaderboard }, { matches }] = await Promise.all([api('GET', '/leaderboard'), api('GET', '/matches/recent?limit=12')]);
-      $app.innerHTML = `
-        <div class="row between"><h1>Leaderboard</h1><span class="muted small">Updates automatically</span></div>
+      const [{ leaderboard, stats }, { matches }] = await Promise.all([api('GET', '/leaderboard'), api('GET', '/matches/recent?limit=10')]);
+      render(`
+        <div class="page-head">
+          <div><div class="eyebrow">Tonight's standings</div><h1>Leaderboard</h1></div>
+          <span class="live"><span class="live-dot"></span>Live</span>
+        </div>
         ${rulesHtml()}
+        ${statsHtml(stats)}
         <div class="grid-2">
           <section>
             ${leaderboard.length ? podiumHtml(leaderboard) : ''}
-            <div class="card">${leaderboardTable(leaderboard)}</div>
+            <div class="card flush">${leaderboardTable(leaderboard)}</div>
           </section>
           <aside class="card">
-            <h2>Recent results</h2>
-            ${matches.length ? matches.map((m) => matchHtml(m)).join('') : '<p class="muted">No matches played yet.</p>'}
+            <div class="card-title"><h2>Recent results</h2></div>
+            ${matches.length ? `<div class="feed">${matches.map((m) => matchHtml(m)).join('')}</div>` : '<div class="empty-state"><div class="big">🃏</div><p>No matches played yet.</p></div>'}
           </aside>
-        </div>`;
+        </div>`);
     };
     await draw();
     every(15000, () => draw().catch(() => {}));
@@ -235,30 +337,55 @@
     document.body.classList.add('tv');
     const draw = async () => {
       const { leaderboard } = await api('GET', '/leaderboard');
-      $app.innerHTML = `
+      render(`
         <a class="btn secondary small tv-exit" href="#/">Exit TV mode</a>
-        <div class="tv-title">🎲 Game Night</div>
-        <div class="tv-sub">1st place = 2 pts · 2nd place = 1 pt · Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+        <div class="tv-head">
+          <div class="tv-title">🎲 <span class="gradient-text">Game Night</span></div>
+          <div class="tv-sub">
+            <span class="live"><span class="live-dot"></span>Live</span>
+            <span>1st = 2 pts · 2nd = 1 pt</span>
+            <span class="tv-join">Join at <strong>${esc(location.host)}</strong></span>
+          </div>
+        </div>
         ${leaderboard.length ? podiumHtml(leaderboard) : ''}
-        <div class="card">${leaderboardTable(leaderboard.slice(0, 15), { compact: true })}</div>`;
+        <div class="card flush">${leaderboardTable(leaderboard.slice(0, 12), { compact: true })}</div>`);
     };
     await draw();
     every(10000, () => draw().catch(() => {}));
   };
 
+  function authSide() {
+    const p = state.meta.rules.pointsByPlace;
+    return `
+      <div class="auth-side">
+        <div class="eyebrow">Game night</div>
+        <h2>Play games. Win points.<br><span class="gradient-text">Climb the board.</span></h2>
+        <p class="muted">Every finished game counts. Your place decides your points.</p>
+        <ul class="point-list">
+          <li><span class="medal">🥇</span>1st place<span class="pv">+${p[1]}</span></li>
+          <li><span class="medal">🥈</span>2nd place<span class="pv">+${p[2]}</span></li>
+          <li><span class="medal">🤖</span><span>Empty seats are bots. They never score.</span></li>
+        </ul>
+      </div>`;
+  }
+
   views.login = async () => {
     if (me()) { location.hash = '#/'; return; }
-    $app.innerHTML = `
-      <div class="narrow card">
-        <h1>Log in</h1>
-        <form id="login-form" autocomplete="on">
-          <div class="form-error error-box hidden"></div>
-          <div class="field"><label for="username">Name</label><input id="username" name="username" autocomplete="username" required autofocus></div>
-          <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
-          <button type="submit" class="btn-full">Log in</button>
-        </form>
-        ${state.meta.registrationOpen ? '<p class="muted small">New here? <a href="#/register">Create an account</a>.</p>' : ''}
-      </div>`;
+    render(`
+      <div class="auth-wrap">
+        ${authSide()}
+        <div class="card auth-card">
+          <h1>Welcome back</h1>
+          <p class="muted">Log in to see your stats.</p>
+          <form id="login-form" autocomplete="on">
+            <div class="form-error alert error hidden"></div>
+            <div class="field"><label for="username">Name</label><input id="username" name="username" autocomplete="username" required autofocus></div>
+            <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+            <button type="submit" class="btn-full">Log in</button>
+          </form>
+          ${state.meta.registrationOpen ? '<p class="muted small">New here? <a href="#/register">Create an account</a></p>' : ''}
+        </div>
+      </div>`);
     onSubmit(document.getElementById('login-form'), async (data) => {
       await api('POST', '/auth/login', data);
       await refreshMeta();
@@ -270,56 +397,59 @@
   views.register = async () => {
     if (me()) { location.hash = '#/'; return; }
     if (!state.meta.registrationOpen) {
-      $app.innerHTML = `<div class="narrow card"><h1>Registration closed</h1><p class="muted">Ask an organizer to create an account for you.</p></div>`;
+      render(`<div class="narrow card auth-card"><h1>Registration closed</h1><p class="muted">Ask an organizer to create an account for you.</p></div>`);
       return;
     }
-    $app.innerHTML = `
-      <div class="narrow card">
-        <h1>Join game night</h1>
-        <p class="muted">Pick a name. It's what everyone will see on the leaderboard.</p>
-        <form id="register-form">
-          <div class="form-error error-box hidden"></div>
-          <div class="field"><label for="username">Name</label>
-            <input id="username" name="username" autocomplete="username" required minlength="3" maxlength="24" autofocus>
-            <div class="hint">3–24 characters. Letters, numbers, spaces, - _ .</div></div>
-          <div class="field"><label for="password">Password</label>
-            <input id="password" name="password" type="password" autocomplete="new-password" required minlength="6">
-            <div class="hint">At least 6 characters.</div></div>
-          <div class="field"><label for="password2">Repeat password</label>
-            <input id="password2" name="password2" type="password" autocomplete="new-password" required minlength="6"></div>
-          <button type="submit" class="btn-full">Create account</button>
-        </form>
-        <p class="muted small">Already have an account? <a href="#/login">Log in</a>.</p>
-      </div>`;
+    render(`
+      <div class="auth-wrap">
+        ${authSide()}
+        <div class="card auth-card">
+          <h1>Join game night</h1>
+          <p class="muted">Pick the name everyone will see on the board.</p>
+          <form id="register-form">
+            <div class="form-error alert error hidden"></div>
+            <div class="field"><label for="username">Name</label>
+              <input id="username" name="username" autocomplete="username" required minlength="3" maxlength="24" autofocus>
+              <div class="hint">3–24 characters: letters, numbers, spaces, - _ .</div></div>
+            <div class="field"><label for="password">Password</label>
+              <input id="password" name="password" type="password" autocomplete="new-password" required minlength="6">
+              <div class="hint">At least 6 characters.</div></div>
+            <div class="field"><label for="password2">Repeat password</label>
+              <input id="password2" name="password2" type="password" autocomplete="new-password" required minlength="6"></div>
+            <button type="submit" class="btn-full">Create account</button>
+          </form>
+          <p class="muted small">Already have an account? <a href="#/login">Log in</a></p>
+        </div>
+      </div>`);
     onSubmit(document.getElementById('register-form'), async (data) => {
       if (data.password !== data.password2) throw new Error('Passwords do not match.');
       await api('POST', '/auth/register', { username: data.username, password: data.password });
       await refreshMeta();
-      toast(`Welcome, ${me().username}!`);
+      toast(`Welcome, ${me().username}! You're on the board.`);
       location.hash = '#/';
     });
   };
 
   views.account = async () => {
     if (!me()) { location.hash = '#/login'; return; }
-    $app.innerHTML = `
+    render(`
       <div class="narrow">
         <div class="card">
-          <h1>Account</h1>
-          <p>Logged in as <strong>${esc(me().username)}</strong> ${me().isAdmin ? '<span class="badge admin">admin</span>' : ''}</p>
-          <p><a href="#/player/${me().id}">View my stats →</a></p>
+          <div class="profile-head">${avatar(me().username, 'lg')}<div><h2>${esc(me().username)}</h2>
+            ${me().isAdmin ? '<span class="chip admin">admin</span>' : '<span class="chip">player</span>'}</div></div>
+          <p class="small"><a href="#/player/${me().id}">View my stats →</a></p>
         </div>
         <div class="card">
           <h2>Change password</h2>
           <form id="pw-form">
-            <div class="form-error error-box hidden"></div>
+            <div class="form-error alert error hidden"></div>
             <div class="field"><label for="cur">Current password</label><input id="cur" name="currentPassword" type="password" autocomplete="current-password" required></div>
             <div class="field"><label for="new">New password</label><input id="new" name="newPassword" type="password" autocomplete="new-password" minlength="6" required></div>
             <button type="submit">Update password</button>
           </form>
-          <p class="muted small">This logs you out on your other devices.</p>
+          <p class="muted tiny">This logs you out on your other devices.</p>
         </div>
-      </div>`;
+      </div>`);
     const form = document.getElementById('pw-form');
     onSubmit(form, async (data) => {
       await api('POST', '/auth/password', data);
@@ -330,52 +460,73 @@
 
   views.player = async (id) => {
     const { standing: s, matches, adjustments } = await api('GET', `/players/${encodeURIComponent(id)}`);
-    $app.innerHTML = `
-      <div class="row between"><h1>${esc(s.username)}</h1><a href="#/">← Leaderboard</a></div>
-      <div class="stats">
-        <div class="stat"><div class="label">Rank</div><div class="value">${s.rank ? '#' + s.rank : '—'}</div></div>
-        <div class="stat"><div class="label">Points</div><div class="value">${s.points}</div></div>
-        <div class="stat"><div class="label">Played</div><div class="value">${s.played}</div></div>
-        <div class="stat"><div class="label">1st</div><div class="value">${s.firsts}</div></div>
-        <div class="stat"><div class="label">2nd</div><div class="value">${s.seconds}</div></div>
-        <div class="stat"><div class="label">3rd / 4th</div><div class="value">${s.thirds} / ${s.fourths}</div></div>
+    const total = Math.max(1, s.played);
+    const pct = (n) => Math.round((n / total) * 100);
+    render(`
+      <div class="page-head">
+        <div class="profile-head">
+          ${avatar(s.username, 'xl')}
+          <div>
+            <div class="eyebrow">${s.rank ? `Rank #${s.rank}` : 'Unranked'}</div>
+            <h1>${esc(s.username)}</h1>
+          </div>
+        </div>
+        <a class="btn secondary small" href="#/">← Leaderboard</a>
       </div>
+      <div class="stats">
+        <div class="stat"><div class="icon">${ICON.trophy}</div><div class="label">Points</div><div class="value">${s.points}</div></div>
+        <div class="stat"><div class="icon">${ICON.dice}</div><div class="label">Played</div><div class="value">${s.played}</div></div>
+        <div class="stat"><div class="label">🥇 1st</div><div class="value">${s.firsts}</div></div>
+        <div class="stat"><div class="label">🥈 2nd</div><div class="value">${s.seconds}</div></div>
+      </div>
+      ${s.played ? `
+      <div class="card">
+        <h3>Finishing places</h3>
+        <div class="distribution">
+          <span class="d1" data-w="${pct(s.firsts)}"></span><span class="d2" data-w="${pct(s.seconds)}"></span>
+          <span class="d3" data-w="${pct(s.thirds)}"></span><span class="d4" data-w="${pct(s.fourths)}"></span>
+        </div>
+        <div class="legend"><span><i class="d1"></i>1st ${s.firsts}</span><span><i class="d2"></i>2nd ${s.seconds}</span><span><i class="d3"></i>3rd ${s.thirds}</span><span><i class="d4"></i>4th ${s.fourths}</span>
+          ${s.adjustmentPoints ? `<span>Adjustments ${signed(s.adjustmentPoints)} pts</span>` : ''}</div>
+      </div>` : ''}
       <div class="grid-2">
         <section class="card">
           <h2>Matches</h2>
-          ${matches.length ? matches.map((m) => matchHtml(m)).join('') : '<p class="muted">No matches yet.</p>'}
+          ${matches.length ? `<div class="feed">${matches.map((m) => matchHtml(m)).join('')}</div>` : '<div class="empty-state"><div class="big">🎮</div><p>No matches yet.</p></div>'}
         </section>
         <aside class="card">
           <h2>Point adjustments</h2>
           ${adjustments.length
-            ? `<table><tbody>${adjustments.map((a) => `<tr><td class="num points-cell">${signed(a.points)}</td><td>${esc(a.reason)}<div class="muted small">${fmtTime(a.createdAt)}</div></td></tr>`).join('')}</tbody></table>`
-            : '<p class="muted">None.</p>'}
+            ? `<table class="plain"><tbody>${adjustments.map((a) => `<tr><td class="num"><span class="pts-delta ${a.points > 0 ? 'pos' : 'neg'}">${signed(a.points)}</span></td><td>${esc(a.reason)}<div class="muted tiny">${fmtTime(a.createdAt)}</div></td></tr>`).join('')}</tbody></table>`
+            : '<p class="muted small">None.</p>'}
         </aside>
-      </div>`;
+      </div>`);
   };
 
   // ---------------------------------------------------------------- admin
   const ADMIN_TABS = [
-    ['record', 'Record match'],
-    ['matches', 'Matches'],
-    ['points', 'Points'],
-    ['players', 'Players'],
-    ['games', 'Games'],
-    ['settings', 'Settings & log'],
+    ['record', 'Record match', 'plus'],
+    ['matches', 'Matches', 'list'],
+    ['points', 'Points', 'adjust'],
+    ['players', 'Players', 'users'],
+    ['games', 'Games', 'dice'],
+    ['settings', 'Settings', 'gear'],
   ];
 
   views.admin = async (tab = 'record', arg) => {
     if (!me()) { location.hash = '#/login'; return; }
-    if (!isAdmin()) { $app.innerHTML = '<div class="card"><h1>Admins only</h1></div>'; return; }
+    if (!isAdmin()) { render('<div class="card empty-state"><div class="big">🔒</div><h3>Admins only</h3></div>'); return; }
     if (!ADMIN_TABS.some(([k]) => k === tab)) tab = 'record';
-    $app.innerHTML = `
-      <h1>Admin</h1>
-      <nav class="tabs">${ADMIN_TABS.map(([k, label]) => `<a href="#/admin/${k}" class="${k === tab ? 'active' : ''}">${label}</a>`).join('')}</nav>
-      <div id="admin-body"><p class="muted">Loading…</p></div>`;
+    render(`
+      <div class="page-head"><div><div class="eyebrow">Organizer tools</div><h1>Admin</h1></div>
+        <a class="btn secondary small" href="#/tv">${ICON.tv} Open TV mode</a></div>
+      <nav class="tabs">${ADMIN_TABS.map(([k, label, icon]) => `<a href="#/admin/${k}" class="${k === tab ? 'active' : ''}">${ICON[icon]}${label}</a>`).join('')}</nav>
+      <div id="admin-body"><div class="skeleton"></div><div class="skeleton"></div></div>`);
     await adminViews[tab](document.getElementById('admin-body'), arg);
   };
 
   const adminViews = {};
+  const fill = ($el, html) => { $el.innerHTML = html; applyDynamic($el); };
 
   // ---- Record / edit match
   adminViews.record = async ($el, editId) => {
@@ -389,14 +540,15 @@
     const activeGames = games.filter((g) => g.isActive || (editing && editing.game.id === g.id));
 
     if (activeGames.length === 0) {
-      $el.innerHTML = `<div class="card"><h2>No games yet</h2><p>Add the games you'll play tonight first.</p><a class="btn" href="#/admin/games">Add games</a></div>`;
+      fill($el, `<div class="card empty-state"><div class="big">🎲</div><h3>No games yet</h3><p>Add the games you'll play tonight first.</p><a class="btn" href="#/admin/games">${ICON.plus} Add games</a></div>`);
       return;
     }
 
-    const points = state.meta.rules.pointsByPlace;
-    const seatCount = state.meta.rules.seatsPerMatch;
+    const rules = state.meta.rules;
+    const points = rules.pointsByPlace;
+    const seatCount = rules.seatsPerMatch;
     const userOptions = (selected) =>
-      `<option value="">🤖 Bot / empty seat</option>` +
+      '<option value="">🤖 Bot / empty</option>' +
       activeUsers.map((u) => `<option value="${u.id}" ${String(selected) === String(u.id) ? 'selected' : ''}>${esc(u.username)}</option>`).join('');
 
     const seatRows = Array.from({ length: seatCount }, (_, i) => {
@@ -404,23 +556,23 @@
       const current = editing ? editing.seats.find((s) => s.place === place) : null;
       return `
         <div class="seat-row" data-place="${place}">
-          <span class="place-label p${place}">${MEDAL[place] || ''} ${PLACE_LABEL[place]}</span>
+          <span class="place-label">${MEDAL[place] || '🏳️'} ${PLACE_LABEL[place]}</span>
           <select name="seat-${place}" aria-label="${PLACE_LABEL[place]} place">${userOptions(current && current.userId)}</select>
           <span class="seat-points">${ptsLabel(points[place] || 0)}</span>
         </div>`;
     }).join('');
 
-    $el.innerHTML = `
+    fill($el, `
       <div class="grid-2">
         <form class="card" id="match-form">
           <div class="card-title"><h2>${editing ? `Edit match #${editing.id}` : 'Record a match'}</h2>
             ${editing ? '<a class="btn secondary small" href="#/admin/matches">Cancel</a>' : ''}</div>
-          <div class="form-error error-box hidden"></div>
+          <div class="form-error alert error hidden"></div>
           <div class="inline-fields">
             <div class="field"><label for="gameId">Game</label>
               <select id="gameId" name="gameId" required>
-                ${editing ? '' : '<option value="">Choose…</option>'}
-                ${activeGames.map((g) => `<option value="${g.id}" ${editing && editing.game.id === g.id ? 'selected' : ''}>${esc(g.name)} (${g.kind})</option>`).join('')}
+                ${editing ? '' : '<option value="">Choose a game…</option>'}
+                ${activeGames.map((g) => `<option value="${g.id}" ${editing && editing.game.id === g.id ? 'selected' : ''}>${esc(g.name)} · ${g.kind}</option>`).join('')}
               </select></div>
             <div class="field"><label for="playedAt">Played at</label>
               <input id="playedAt" name="playedAt" type="datetime-local" value="${toLocalInput(editing && editing.playedAt)}"></div>
@@ -434,18 +586,18 @@
         </form>
         <aside class="card">
           <h3>How scoring works</h3>
-          <p class="small">Each match has <strong>${seatCount} seats</strong>. Pick who finished in each place.
-          Any seat without a player is a <strong>bot</strong>.</p>
-          <p class="small">Bots take up places but <strong>never get points</strong>. If 2 people play with 2 bots and a bot wins,
-          the best human is 2nd and gets 1 point.</p>
-          <p class="small"><strong>Physical games</strong> have no bots. They need at least
-          <strong>${state.meta.rules.minHumansPhysical} real people</strong>, and empty seats must be the last places.
-          With 3 people: 1st = 2, 2nd = 1, 3rd = 0. A 2-person physical game doesn't score.</p>
+          <div class="howto">
+            <div class="howto-item"><span class="ico">🪑</span><p>Every match has <strong>${seatCount} seats</strong>. Pick who finished in each place.</p></div>
+            <div class="howto-item"><span class="ico">🤖</span><p>Empty seats are <strong>bots</strong>. They take places but <strong>never score</strong>. If a bot wins, the best person is 2nd and gets 1 point.</p></div>
+            <div class="howto-item"><span class="ico">🎲</span><p><strong>Physical games</strong> need at least <strong>${rules.minHumansPhysical} real people</strong>. Empty seats go last. A 2-person table game doesn't score.</p></div>
+            <div class="howto-item"><span class="ico">✏️</span><p>Made a mistake? Edit or void it under <a href="#/admin/matches">Matches</a>. The board updates instantly.</p></div>
+          </div>
         </aside>
-      </div>`;
+      </div>`);
 
     const form = document.getElementById('match-form');
     const warning = document.getElementById('seat-warning');
+    const currentGame = () => activeGames.find((g) => String(g.id) === form.elements.gameId.value);
 
     function readSeats() {
       return Array.from({ length: seatCount }, (_, i) => {
@@ -458,33 +610,35 @@
       const seats = readSeats();
       const chosen = seats.filter((s) => s.userId);
       const dupes = chosen.filter((s, i) => chosen.findIndex((o) => o.userId === s.userId) !== i);
+      const game = currentGame();
+      const physical = game && game.kind === 'physical';
       form.querySelectorAll('.seat-row').forEach((row) => {
         const place = Number(row.dataset.place);
         const seat = seats[place - 1];
         row.classList.toggle('is-bot', !seat.userId);
         const ptsEl = row.querySelector('.seat-points');
         const p = seat.userId ? points[place] || 0 : 0;
-        const isPhysical = (activeGames.find((g) => String(g.id) === form.elements.gameId.value) || {}).kind === 'physical';
-        ptsEl.textContent = seat.userId ? ptsLabel(p) : isPhysical ? 'empty' : 'bot · 0';
+        ptsEl.textContent = seat.userId ? (p ? `+${ptsLabel(p)}` : '0 pts') : physical ? 'empty' : 'bot';
         ptsEl.classList.toggle('scoring', p > 0);
       });
-      const game = activeGames.find((g) => String(g.id) === form.elements.gameId.value);
-      const physical = game && game.kind === 'physical';
-      const minHumans = state.meta.rules.minHumansPhysical;
+      const minHumans = rules.minHumansPhysical;
       const lastHuman = Math.max(0, ...chosen.map((s) => s.place));
-      const msgs = [];
-      if (chosen.length === 0) msgs.push('Pick at least one player.');
-      if (dupes.length) msgs.push('The same player is in more than one seat.');
+      const problems = [];
+      let note = '';
+      if (chosen.length === 0) problems.push('Pick at least one player.');
+      if (dupes.length) problems.push('The same player is in more than one seat.');
       if (physical && chosen.length > 0 && chosen.length < minHumans) {
-        msgs.push(`Physical games need at least ${minHumans} real players to count.`);
+        problems.push(`Physical games need at least ${minHumans} real players to count.`);
       } else if (physical && seats.some((s) => !s.userId && s.place < lastHuman)) {
-        msgs.push('In a physical game, the empty seats must be the last places.');
-      } else if (physical && chosen.length > 0 && chosen.length < seatCount) {
-        msgs.push(`${seatCount - chosen.length} empty seat(s) at the end. That's fine for a physical game.`);
+        problems.push('In a physical game, the empty seats must be the last places.');
       } else if (chosen.length > 0 && chosen.length < seatCount) {
-        msgs.push(`${seatCount - chosen.length} seat(s) are bots. Bots get no points, but the places they finish in still count.`);
+        note = physical
+          ? `${seatCount - chosen.length} empty seat(s) at the end. Fine for a ${chosen.length}-player table game.`
+          : `${seatCount - chosen.length} bot seat(s). Bots get no points, but their places still count.`;
       }
-      warning.innerHTML = msgs.length ? `<div class="warn-box small">${msgs.map(esc).join('<br>')}</div>` : '';
+      warning.innerHTML = problems.length
+        ? `<div class="alert warn small">${problems.map(esc).join('<br>')}</div>`
+        : note ? `<div class="alert ok small">${esc(note)}</div>` : '';
     }
 
     form.addEventListener('change', updatePreview);
@@ -507,7 +661,7 @@
         const winners = match.seats.filter((s) => s.points > 0).map((s) => `${s.username} +${s.points}`);
         toast(`Saved! ${winners.length ? winners.join(', ') : 'No points awarded.'}`);
         // Keep the game, clear the players, ready for the next table.
-        Array.from({ length: seatCount }, (_, i) => { form.elements[`seat-${i + 1}`].value = ''; });
+        for (let i = 1; i <= seatCount; i++) form.elements[`seat-${i}`].value = '';
         form.elements.notes.value = '';
         form.elements.playedAt.value = toLocalInput();
         updatePreview();
@@ -519,20 +673,20 @@
   adminViews.matches = async ($el) => {
     const { matches } = await api('GET', '/admin/matches');
     if (matches.length === 0) {
-      $el.innerHTML = `<div class="card empty-state"><div class="big">🃏</div><p>No matches yet.</p><a class="btn" href="#/admin/record">Record the first one</a></div>`;
+      fill($el, `<div class="card empty-state"><div class="big">🃏</div><h3>No matches yet</h3><a class="btn" href="#/admin/record">${ICON.plus} Record the first one</a></div>`);
       return;
     }
-    const seatText = (m) => m.seats.map((s) => `${s.place}. ${s.isBot ? '🤖' : esc(s.username)}${s.points ? ` <span class="badge good">+${s.points}</span>` : ''}`).join('<br>');
-    $el.innerHTML = `
-      <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>#</th><th>When</th><th>Game</th><th>Placements</th><th>Source</th><th></th></tr></thead>
+    const seatText = (m) => m.seats.map((s) => `<div class="small"><span class="muted">${s.place}.</span> ${s.isBot ? '🤖 <span class="muted">Bot</span>' : esc(s.username)}${s.points ? ` <span class="chip good">+${s.points}</span>` : ''}</div>`).join('');
+    fill($el, `
+      <div class="card"><div class="table-wrap"><table class="plain">
+        <thead><tr><th>#</th><th>When</th><th>Game</th><th>Placements</th><th>By</th><th></th></tr></thead>
         <tbody>${matches.map((m) => `
           <tr class="${m.voided ? 'voided' : ''}">
-            <td>${m.id}</td>
+            <td class="muted">${m.id}</td>
             <td class="small">${fmtTime(m.playedAt)}</td>
-            <td>${esc(m.game.name)}${m.voided ? ` <span class="badge voided" title="${esc(m.voidReason)}">voided</span>` : ''}
-              ${m.notes ? `<div class="muted small">${esc(m.notes)}</div>` : ''}</td>
-            <td class="small">${seatText(m)}</td>
+            <td><strong>${esc(m.game.name)}</strong> <span class="chip ${esc(m.game.kind)}">${esc(m.game.kind)}</span>${m.voided ? ` <span class="chip voided" title="${esc(m.voidReason)}">voided</span>` : ''}
+              ${m.notes ? `<div class="muted tiny">${esc(m.notes)}</div>` : ''}</td>
+            <td>${seatText(m)}</td>
             <td class="small muted">${m.source === 'integration' ? 'game API' : esc(m.createdBy || 'admin')}${m.updatedAt ? '<br>edited' : ''}</td>
             <td><div class="actions">
               ${m.voided
@@ -540,7 +694,7 @@
                 : `<a class="btn small secondary" href="#/admin/record/${m.id}">Edit</a><button class="small danger" data-void="${m.id}">Void</button>`}
             </div></td>
           </tr>`).join('')}
-        </tbody></table></div></div>`;
+        </tbody></table></div></div>`);
 
     $el.querySelector('.card').addEventListener('click', async (e) => {
       const voidBtn = e.target.closest('[data-void]');
@@ -568,29 +722,28 @@
     ]);
     const active = users.filter((u) => u.isActive);
     const totals = Object.fromEntries(leaderboard.map((r) => [r.userId, r.points]));
-    $el.innerHTML = `
+    fill($el, `
       <div class="grid-2">
         <section class="card">
           <h2>Adjustment history</h2>
-          ${adjustments.length ? `<div class="table-wrap"><table>
-            <thead><tr><th>Player</th><th class="num">Pts</th><th>Reason</th><th>By</th><th></th></tr></thead>
+          ${adjustments.length ? `<div class="table-wrap"><table class="plain">
+            <thead><tr><th>Player</th><th class="num">Pts</th><th>Reason</th><th></th></tr></thead>
             <tbody>${adjustments.map((a) => `
               <tr class="${a.voided ? 'voided' : ''}">
-                <td>${esc(a.username)}</td>
-                <td class="num points-cell">${signed(a.points)}</td>
-                <td>${esc(a.reason)}<div class="muted small">${fmtTime(a.createdAt)}</div></td>
-                <td class="small muted">${esc(a.createdBy || '')}</td>
+                <td><div class="who">${avatar(a.username)}<span class="name">${esc(a.username)}</span></div></td>
+                <td class="num"><span class="pts-delta ${a.points > 0 ? 'pos' : 'neg'}">${signed(a.points)}</span></td>
+                <td>${esc(a.reason)}<div class="muted tiny">${fmtTime(a.createdAt)} · ${esc(a.createdBy || '')}</div></td>
                 <td><div class="actions">${a.voided
                   ? `<button class="small secondary" data-restore="${a.id}">Restore</button>`
                   : `<button class="small danger" data-void="${a.id}">Undo</button>`}</div></td>
-              </tr>`).join('')}</tbody></table></div>` : '<p class="muted">No manual adjustments yet.</p>'}
+              </tr>`).join('')}</tbody></table></div>` : '<div class="empty-state"><div class="big">⚖️</div><p>No manual adjustments yet.</p></div>'}
         </section>
         <form class="card" id="adj-form">
           <h2>Add or remove points</h2>
-          <p class="muted small">Use this for physical games you don't want to record seat by seat, bonuses, penalties or corrections.</p>
-          <div class="form-error error-box hidden"></div>
+          <p class="muted small">For bonuses, penalties, corrections, or games you don't record seat by seat.</p>
+          <div class="form-error alert error hidden"></div>
           <div class="field"><label for="userId">Player</label>
-            <select id="userId" name="userId" required><option value="">Choose…</option>
+            <select id="userId" name="userId" required><option value="">Choose a player…</option>
               ${active.map((u) => `<option value="${u.id}">${esc(u.username)} (${totals[u.id] ?? 0} pts)</option>`).join('')}
             </select></div>
           <div class="field"><label for="points">Points</label>
@@ -600,9 +753,9 @@
             </div></div>
           <div class="field"><label for="reason">Reason</label>
             <input id="reason" name="reason" maxlength="200" required placeholder="e.g. Won Jenga (table 3)"></div>
-          <button type="submit">Save adjustment</button>
+          <button type="submit" class="btn-full">Save adjustment</button>
         </form>
-      </div>`;
+      </div>`);
 
     const form = document.getElementById('adj-form');
     form.addEventListener('click', (e) => {
@@ -638,17 +791,16 @@
   adminViews.players = async ($el) => {
     const { users } = await api('GET', '/admin/users');
     const myId = me().id;
-    $el.innerHTML = `
+    fill($el, `
       <div class="grid-2">
         <section class="card">
-          <h2>Players (${users.length})</h2>
-          <div class="table-wrap"><table>
-            <thead><tr><th>Name</th><th>Role</th><th>Joined</th><th></th></tr></thead>
+          <div class="card-title"><h2>Players</h2><span class="chip">${users.length}</span></div>
+          <div class="table-wrap"><table class="plain">
+            <thead><tr><th>Name</th><th>Role</th><th></th></tr></thead>
             <tbody>${users.map((u) => `
               <tr class="${u.isActive ? '' : 'voided'}">
-                <td><a href="#/player/${u.id}">${esc(u.username)}</a>${u.isActive ? '' : ' <span class="badge voided">inactive</span>'}</td>
-                <td>${u.isAdmin ? '<span class="badge admin">admin</span>' : '<span class="muted small">player</span>'}</td>
-                <td class="small muted">${fmtTime(u.createdAt)}</td>
+                <td><div class="who">${avatar(u.username)}<div><a class="name" href="#/player/${u.id}">${esc(u.username)}</a><div class="muted tiny">joined ${fmtTime(u.createdAt)}</div></div></div></td>
+                <td>${u.isAdmin ? '<span class="chip admin">admin</span>' : '<span class="chip">player</span>'}${u.isActive ? '' : ' <span class="chip voided">inactive</span>'}</td>
                 <td><div class="actions">
                   <button class="small secondary" data-act="rename" data-id="${u.id}" data-name="${esc(u.username)}">Rename</button>
                   <button class="small secondary" data-act="password" data-id="${u.id}" data-name="${esc(u.username)}">Reset password</button>
@@ -662,13 +814,13 @@
         <form class="card" id="new-user-form">
           <h2>Add a player</h2>
           <p class="muted small">For people who can't register themselves. Tell them their password.</p>
-          <div class="form-error error-box hidden"></div>
+          <div class="form-error alert error hidden"></div>
           <div class="field"><label for="nu-name">Name</label><input id="nu-name" name="username" required minlength="3" maxlength="24"></div>
           <div class="field"><label for="nu-pw">Password</label><input id="nu-pw" name="password" required minlength="6"></div>
-          <div class="field"><label><input type="checkbox" name="isAdmin" value="1"> Admin</label></div>
-          <button type="submit">Create account</button>
+          <div class="field"><label class="check-label"><input type="checkbox" name="isAdmin" value="1"> Make admin</label></div>
+          <button type="submit" class="btn-full">Create account</button>
         </form>
-      </div>`;
+      </div>`);
 
     onSubmit(document.getElementById('new-user-form'), async (data) => {
       await api('POST', '/admin/users', { username: data.username, password: data.password, isAdmin: data.isAdmin === '1' });
@@ -708,32 +860,31 @@
   // ---- Games
   adminViews.games = async ($el) => {
     const { games } = await api('GET', '/admin/games');
-    $el.innerHTML = `
+    fill($el, `
       <div class="grid-2">
         <section class="card">
           <h2>Games</h2>
-          ${games.length ? `<div class="table-wrap"><table>
+          ${games.length ? `<div class="table-wrap"><table class="plain">
             <thead><tr><th>Name</th><th>Type</th><th></th></tr></thead>
             <tbody>${games.map((g) => `
               <tr class="${g.isActive ? '' : 'voided'}">
-                <td>${esc(g.name)}${g.isActive ? '' : ' <span class="badge voided">hidden</span>'}</td>
-                <td><span class="badge ${esc(g.kind)}">${esc(g.kind)}</span></td>
+                <td><strong>${esc(g.name)}</strong>${g.isActive ? '' : ' <span class="chip voided">hidden</span>'}</td>
+                <td><span class="chip ${esc(g.kind)}">${g.kind === 'physical' ? '🎲 physical' : '🎮 digital'}</span></td>
                 <td><div class="actions">
                   <button class="small secondary" data-act="rename" data-id="${g.id}" data-name="${esc(g.name)}">Rename</button>
                   <button class="small secondary" data-act="active" data-id="${g.id}" data-value="${!g.isActive}">${g.isActive ? 'Hide' : 'Show'}</button>
                 </div></td>
-              </tr>`).join('')}</tbody></table></div>` : '<p class="muted">No games yet.</p>'}
+              </tr>`).join('')}</tbody></table></div>` : '<div class="empty-state"><div class="big">🎲</div><p>No games yet. Add tonight\'s games here.</p></div>'}
         </section>
         <form class="card" id="game-form">
           <h2>Add a game</h2>
-          <div class="form-error error-box hidden"></div>
+          <div class="form-error alert error hidden"></div>
           <div class="field"><label for="g-name">Name</label><input id="g-name" name="name" required maxlength="60" placeholder="e.g. Catan"></div>
           <div class="field"><label for="g-kind">Type</label>
-            <select id="g-kind" name="kind"><option value="physical">Physical (table game)</option><option value="digital">Digital</option></select></div>
-          <button type="submit">Add game</button>
-          <p class="muted small">Digital games reporting through the game API must use this exact name.</p>
+            <select id="g-kind" name="kind"><option value="physical">🎲 Physical (table game, 3+ players)</option><option value="digital">🎮 Digital (bots fill empty seats)</option></select></div>
+          <button type="submit" class="btn-full">${ICON.plus} Add game</button>
         </form>
-      </div>`;
+      </div>`);
     onSubmit(document.getElementById('game-form'), async (data) => {
       await api('POST', '/admin/games', data);
       toast(`Added ${data.name}.`);
@@ -776,21 +927,23 @@
       case 'match.restore': return `#${d.matchId}`;
       case 'adjustment.create': return `${d.username} ${signed(d.points)}: ${d.reason}`;
       case 'adjustment.void': case 'adjustment.restore': return `${d.username} ${signed(d.points)}`;
+      case 'user.register': case 'user.create': return d.username || '';
+      case 'game.create': return `${d.name} (${d.kind})`;
+      case 'settings.update': return `registration ${d.registrationOpen ? 'opened' : 'closed'}`;
       default: return JSON.stringify(d);
     }
   }
 
   adminViews.settings = async ($el) => {
     const [{ settings }, { entries }] = await Promise.all([api('GET', '/admin/settings'), api('GET', '/admin/audit')]);
-    const origin = location.origin;
-    $el.innerHTML = `
+    fill($el, `
       <div class="grid-2">
         <section class="card">
           <h2>Activity log</h2>
-          <div class="table-wrap"><table>
+          <div class="table-wrap"><table class="plain">
             <thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
             <tbody>${entries.map((e) => `
-              <tr><td class="small muted">${fmtTime(e.created_at)}</td>
+              <tr><td class="tiny muted">${fmtTime(e.created_at)}</td>
                   <td class="small">${esc(e.actor || (e.action.startsWith('match') ? 'game API' : 'system'))}</td>
                   <td class="small"><strong>${esc(AUDIT_LABEL[e.action] || e.action)}</strong><br><span class="muted">${esc(auditDetails(e))}</span></td></tr>`).join('')}
             </tbody></table></div>
@@ -798,34 +951,23 @@
         <aside>
           <div class="card">
             <h2>Registration</h2>
-            <p class="small">Registration is <strong>${settings.registrationOpen ? 'open' : 'closed'}</strong>.</p>
+            <p class="small">Registration is <strong>${settings.registrationOpen ? 'open' : 'closed'}</strong>.
+              ${settings.registrationOpen ? 'Anyone with the link can sign up.' : 'Only admins can create accounts.'}</p>
             <button class="${settings.registrationOpen ? 'danger' : ''}" data-toggle-reg="${!settings.registrationOpen}">
               ${settings.registrationOpen ? 'Close registration' : 'Open registration'}</button>
           </div>
           <div class="card">
-            <h2>Export</h2>
-            <a class="btn secondary" href="/api/admin/export/leaderboard.csv">Download leaderboard (CSV)</a>
+            <h2>Share</h2>
+            <p class="small muted">Send this link so people can join:</p>
+            <pre>${esc(location.origin)}/#/register</pre>
           </div>
           <div class="card">
-            <h2>Game API</h2>
-            <p class="small">Digital games can report finished matches automatically. Missing seats are filled with bots.</p>
-            <pre>POST ${esc(origin)}/api/integration/matches
-Authorization: Bearer $GAME_API_KEY
-Content-Type: application/json
-
-{
-  "game": "Uno Online",
-  "externalId": "room-7-round-2",
-  "seats": [
-    { "place": 1, "username": "Ali" },
-    { "place": 2, "bot": true },
-    { "place": 3, "username": "Sara" },
-    { "place": 4, "bot": true }
-  ]
-}</pre>
+            <h2>Export</h2>
+            <p class="small muted">Final standings as a spreadsheet.</p>
+            <a class="btn secondary" href="/api/admin/export/leaderboard.csv">Download CSV</a>
           </div>
         </aside>
-      </div>`;
+      </div>`);
     $el.querySelector('[data-toggle-reg]').addEventListener('click', async (e) => {
       try {
         await api('PATCH', '/admin/settings', { registrationOpen: e.currentTarget.dataset.toggleReg === 'true' });
@@ -839,9 +981,12 @@ Content-Type: application/json
   // --------------------------------------------------------------- router
   async function route() {
     clearTimers();
+    closeMenu();
+    state.lastRender = '';
     document.body.classList.remove('tv');
     const parts = (location.hash.slice(1) || '/').split('/').filter(Boolean);
     renderNav();
+    window.scrollTo(0, 0);
     try {
       switch (parts[0]) {
         case undefined: await views.leaderboard(); break;
@@ -851,7 +996,7 @@ Content-Type: application/json
         case 'account': await views.account(); break;
         case 'player': await views.player(parts[1]); break;
         case 'admin': await views.admin(parts[1], parts[2]); break;
-        default: $app.innerHTML = '<div class="card"><h1>Not found</h1><p><a href="#/">Back to the leaderboard</a></p></div>';
+        default: render('<div class="card empty-state"><div class="big">🧭</div><h3>Page not found</h3><a class="btn" href="#/">Back to the leaderboard</a></div>');
       }
     } catch (err) {
       if (err.status === 401) {
@@ -859,7 +1004,7 @@ Content-Type: application/json
         location.hash = '#/login';
         return;
       }
-      $app.innerHTML = `<div class="card"><h1>Something went wrong</h1><p class="muted">${esc(err.message)}</p><p><a href="#/">Back to the leaderboard</a></p></div>`;
+      render(`<div class="card empty-state"><div class="big">😵</div><h3>Something went wrong</h3><p>${esc(err.message)}</p><a class="btn" href="#/">Back to the leaderboard</a></div>`);
     }
   }
 
@@ -868,8 +1013,8 @@ Content-Type: application/json
   (async () => {
     try {
       await refreshMeta();
-    } catch {
-      $app.innerHTML = '<div class="card"><h1>Can’t reach the server</h1><p class="muted">Check your connection and reload.</p></div>';
+    } catch (err) {
+      render(`<div class="card empty-state"><div class="big">📡</div><h3>Can't reach the server</h3><p>${esc(err.message)}</p><p>Check your connection and reload.</p></div>`);
       return;
     }
     route();
