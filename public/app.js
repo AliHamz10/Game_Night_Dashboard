@@ -12,7 +12,8 @@
   const $menuBtn = document.getElementById('menu-btn');
   const $toasts = document.getElementById('toasts');
 
-  const state = { meta: null, timers: [], lastRender: '' };
+  const state = { meta: null, timers: [], lastRender: '', tv: { leaderId: null, latestMatchId: null } };
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ---------------------------------------------------------------- utils
   const esc = (v) =>
@@ -81,17 +82,95 @@
   const signed = (n) => (n > 0 ? `+${n}` : String(n));
   const ptsLabel = (n) => `${n} pt${Math.abs(n) === 1 ? '' : 's'}`;
 
-  function toast(message, type = 'ok') {
+  /** toast('Saved', 'ok' | 'error', { action: { label, onClick } }) */
+  function toast(message, type = 'ok', { action } = {}) {
     const el = document.createElement('div');
     el.className = `toast ${type === 'error' ? 'error' : ''}`;
-    el.innerHTML = `<span class="ticon">${type === 'error' ? '!' : '✓'}</span><span></span>`;
-    el.lastChild.textContent = message;
-    $toasts.appendChild(el);
-    setTimeout(() => {
+    el.innerHTML = `<span class="ticon">${type === 'error' ? '!' : '✓'}</span><span class="tmsg"></span>`;
+    el.querySelector('.tmsg').textContent = message;
+    const dismiss = () => {
       el.classList.add('leaving');
       setTimeout(() => el.remove(), 260);
-    }, type === 'error' ? 6000 : 3200);
+    };
+    if (action) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-action';
+      btn.textContent = action.label;
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try { await action.onClick(); } finally { dismiss(); }
+      });
+      el.appendChild(btn);
+    }
+    $toasts.appendChild(el);
+    setTimeout(dismiss, action ? 8000 : type === 'error' ? 6000 : 3200);
   }
+
+  // ------------------------------------------------------------- confetti
+  /** Lightweight canvas confetti. No-op when the user prefers reduced motion. */
+  function confetti({ count = 140, duration = 2600 } = {}) {
+    if (reducedMotion) return;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'confetti';
+    document.body.appendChild(canvas);
+    const ctx = canvas.getContext('2d');
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const resize = () => {
+      canvas.width = innerWidth * dpr;
+      canvas.height = innerHeight * dpr;
+    };
+    resize();
+    const colors = ['#8b5cf6', '#ec4899', '#fbbf24', '#2dd4bf', '#38bdf8', '#f0a060'];
+    const parts = Array.from({ length: count }, () => ({
+      x: innerWidth * (0.2 + Math.random() * 0.6),
+      y: innerHeight * 0.35 + Math.random() * 40,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -8 - Math.random() * 10,
+      size: 5 + Math.random() * 6,
+      rot: Math.random() * Math.PI,
+      vr: (Math.random() - 0.5) * 0.3,
+      color: colors[(Math.random() * colors.length) | 0],
+    }));
+    const start = performance.now();
+    function frame(now) {
+      const t = now - start;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
+      ctx.globalAlpha = Math.max(0, 1 - Math.max(0, t - duration * 0.6) / (duration * 0.4));
+      for (const p of parts) {
+        p.vy += 0.35;
+        p.vx *= 0.99;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vr;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+        ctx.restore();
+      }
+      if (t < duration) requestAnimationFrame(frame);
+      else canvas.remove();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+  }
+
+  const joinUrl = () => `${location.origin}/#/register`;
 
   async function api(method, path, body) {
     const res = await fetch(`/api${path}`, {
@@ -253,6 +332,26 @@
     return `<div class="podium">${spot(2)}${spot(1)}${spot(3)}</div>`;
   }
 
+  function movementHtml(m) {
+    if (m === null || m === undefined) return '';
+    if (m === 'new') return '<span class="move new" title="New on the board">new</span>';
+    if (m > 0) return `<span class="move up" title="Up ${m} since the last match">▲${m}</span>`;
+    if (m < 0) return `<span class="move down" title="Down ${-m} since the last match">▼${-m}</span>`;
+    return '<span class="move same" title="No change">•</span>';
+  }
+
+  /** Last finishing places, oldest → newest (newest on the right). */
+  function formHtml(form) {
+    if (!form || !form.length) return '<span class="muted tiny">–</span>';
+    return `<span class="form" aria-label="Recent places: ${form.map((p) => PLACE_LABEL[p]).join(', ')}">${form
+      .slice()
+      .reverse()
+      .map((p) => `<i class="fd fd-${p}" title="${PLACE_LABEL[p]}">${p}</i>`)
+      .join('')}</span>`;
+  }
+
+  const streakHtml = (n) => (n >= 2 ? `<span class="streak" title="${n} wins in a row">🔥${n}</span>` : '');
+
   function leaderboardTable(rows, { compact = false } = {}) {
     if (rows.length === 0) {
       const reg = state.meta && state.meta.registrationOpen && !me();
@@ -265,11 +364,12 @@
     const body = rows
       .map((r) => `
         <tr class="${r.userId === myId ? 'me' : ''}">
-          <td><span class="rank-badge ${r.rank <= 3 ? 'r' + r.rank : ''}">${r.rank}</span></td>
-          <td><div class="who">${avatar(r.username)}<a class="name" href="#/player/${r.userId}">${esc(r.username)}</a>${r.userId === myId ? '<span class="chip you">you</span>' : ''}</div></td>
+          <td class="rank-cell"><span class="rank-badge ${r.rank <= 3 ? 'r' + r.rank : ''}">${r.rank}</span>${movementHtml(r.movement)}</td>
+          <td><div class="who">${avatar(r.username)}<a class="name" href="#/player/${r.userId}">${esc(r.username)}</a>${streakHtml(r.winStreak)}${r.userId === myId ? '<span class="chip you">you</span>' : ''}</div></td>
+          <td class="hide-sm">${formHtml(r.form)}</td>
           <td class="num hide-sm">${r.firsts}</td>
           <td class="num hide-sm">${r.seconds}</td>
-          ${compact ? '' : `<td class="num hide-sm muted">${r.played}</td>`}
+          ${compact ? '' : `<td class="num hide-md muted">${r.played}</td>`}
           <td class="pts-col"><div class="ptsbar"><span class="track"><span class="fill" data-w="${Math.max(0, Math.round((r.points / top) * 100))}"></span></span><span class="val">${r.points}</span></div></td>
         </tr>`)
       .join('');
@@ -277,12 +377,47 @@
       <div class="table-wrap"><table class="lb">
         <thead><tr>
           <th><span class="sr-only">Rank</span>#</th><th>Player</th>
+          <th class="hide-sm">Form</th>
           <th class="num hide-sm" title="1st places">1st</th><th class="num hide-sm" title="2nd places">2nd</th>
-          ${compact ? '' : '<th class="num hide-sm">Played</th>'}
+          ${compact ? '' : '<th class="num hide-md">Played</th>'}
           <th class="num">Points</th>
         </tr></thead>
         <tbody>${body}</tbody>
       </table></div>`;
+  }
+
+  /** Fun facts computed from the leaderboard: only shown when meaningful. */
+  function highlights(rows) {
+    const best = (score, ok = () => true) => {
+      const pool = rows.filter(ok);
+      if (!pool.length) return null;
+      const max = Math.max(...pool.map(score));
+      return max > 0 ? pool.find((r) => score(r) === max) : null;
+    };
+    const out = [];
+    const wins = best((r) => r.firsts);
+    if (wins) out.push({ icon: '🏆', label: 'Most wins', r: wins, value: `${wins.firsts} win${wins.firsts === 1 ? '' : 's'}` });
+    const streak = best((r) => r.winStreak, (r) => r.winStreak >= 2);
+    if (streak) out.push({ icon: '🔥', label: 'On fire', r: streak, value: `${streak.winStreak} wins in a row` });
+    const active = best((r) => r.played);
+    if (active) out.push({ icon: '🎮', label: 'Most games', r: active, value: `${active.played} played` });
+    const rate = best((r) => r.winRate, (r) => r.played >= 3);
+    if (rate) out.push({ icon: '🎯', label: 'Best win rate', r: rate, value: `${Math.round(rate.winRate * 100)}% won` });
+    return out;
+  }
+
+  function highlightsHtml(rows) {
+    const items = highlights(rows);
+    if (!items.length) return '';
+    return `<div class="highlights">${items
+      .map((h) => `
+        <a class="hl" href="#/player/${h.r.userId}">
+          <span class="hl-icon" aria-hidden="true">${h.icon}</span>
+          <span class="hl-body"><span class="hl-label">${h.label}</span>
+            <span class="hl-who">${avatar(h.r.username)}<span class="hl-name">${esc(h.r.username)}</span></span>
+            <span class="hl-value">${h.value}</span></span>
+        </a>`)
+      .join('')}</div>`;
   }
 
   function rulesHtml() {
@@ -318,6 +453,7 @@
         </div>
         ${rulesHtml()}
         ${statsHtml(stats)}
+        ${highlightsHtml(leaderboard)}
         <div class="grid-2">
           <section>
             ${leaderboard.length ? podiumHtml(leaderboard) : ''}

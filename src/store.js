@@ -437,7 +437,7 @@ function make(x) {
    * played, then name. Equal points + firsts + seconds share a rank.
    * Admin-only accounts that never played and have no points are hidden.
    */
-  async function leaderboard() {
+  async function leaderboard({ excludeMatchId = null } = {}) {
     const rows = await x.query(
       `SELECT u.id, u.username, u.is_admin,
               (COALESCE(ms.match_points, 0) + COALESCE(adj.adj_points, 0))::int AS points,
@@ -458,7 +458,7 @@ function make(x) {
                   COUNT(*) FILTER (WHERE s.place = 3) AS thirds,
                   COUNT(*) FILTER (WHERE s.place = 4) AS fourths
              FROM match_seats s
-             JOIN matches m ON m.id = s.match_id AND m.voided_at IS NULL
+             JOIN matches m ON m.id = s.match_id AND m.voided_at IS NULL AND m.id IS DISTINCT FROM $1::int
             WHERE s.user_id IS NOT NULL
             GROUP BY s.user_id
          ) ms ON ms.user_id = u.id
@@ -467,7 +467,8 @@ function make(x) {
              FROM adjustments WHERE voided_at IS NULL GROUP BY user_id
          ) adj ON adj.user_id = u.id
         WHERE u.is_active
-        ORDER BY points DESC, firsts DESC, seconds DESC, played ASC, lower(u.username)`
+        ORDER BY points DESC, firsts DESC, seconds DESC, played ASC, lower(u.username)`,
+      [excludeMatchId]
     );
 
     const visible = rows.filter((r) => !r.is_admin || r.played > 0 || r.points !== 0);
@@ -492,6 +493,72 @@ function make(x) {
     });
   }
 
+  /**
+   * Leaderboard plus, per player:
+   *  - movement: rank change caused by the most recent match (null if none)
+   *  - form: last 5 finishing places, newest first
+   *  - winStreak: consecutive 1st places, counting back from the newest match
+   *  - winRate: share of matches won (0..1)
+   */
+  async function leaderboardDetailed() {
+    const latest = await x.one(
+      'SELECT id FROM matches WHERE voided_at IS NULL ORDER BY played_at DESC, id DESC LIMIT 1'
+    );
+    const matchCount = (await x.one('SELECT COUNT(*)::int AS n FROM matches WHERE voided_at IS NULL')).n;
+    const [current, previous, recent] = await Promise.all([
+      leaderboard(),
+      latest && matchCount > 1 ? leaderboard({ excludeMatchId: latest.id }) : Promise.resolve(null),
+      x.query(
+        `SELECT user_id, place FROM (
+           SELECT s.user_id, s.place,
+                  ROW_NUMBER() OVER (PARTITION BY s.user_id ORDER BY m.played_at DESC, m.id DESC) AS rn
+             FROM match_seats s
+             JOIN matches m ON m.id = s.match_id AND m.voided_at IS NULL
+            WHERE s.user_id IS NOT NULL
+         ) t WHERE rn <= 10 ORDER BY user_id, rn`
+      ),
+    ]);
+    const prevRank = previous ? new Map(previous.filter((r) => r.played > 0 || r.points).map((r) => [r.userId, r.rank])) : null;
+    const places = new Map();
+    for (const r of recent) {
+      if (!places.has(r.user_id)) places.set(r.user_id, []);
+      places.get(r.user_id).push(r.place);
+    }
+    return current.map((r) => {
+      const p = places.get(r.userId) || [];
+      let winStreak = 0;
+      while (winStreak < p.length && p[winStreak] === 1) winStreak++;
+      let movement = null;
+      if (prevRank && (r.played > 0 || r.points)) {
+        movement = prevRank.has(r.userId) ? prevRank.get(r.userId) - r.rank : 'new';
+      }
+      return {
+        ...r,
+        movement,
+        form: p.slice(0, 5),
+        winStreak,
+        winRate: r.played ? r.firsts / r.played : 0,
+      };
+    });
+  }
+
+  async function perGameStats(userId) {
+    return x.query(
+      `SELECT g.id, g.name, g.kind,
+              COUNT(*)::int AS played,
+              (COUNT(*) FILTER (WHERE s.place = 1))::int AS wins,
+              (COUNT(*) FILTER (WHERE s.place = 2))::int AS seconds,
+              COALESCE(SUM(s.points), 0)::int AS points
+         FROM match_seats s
+         JOIN matches m ON m.id = s.match_id AND m.voided_at IS NULL
+         JOIN games g ON g.id = m.game_id
+        WHERE s.user_id = $1
+        GROUP BY g.id, g.name, g.kind
+        ORDER BY points DESC, wins DESC, played DESC, lower(g.name)`,
+      [userId]
+    );
+  }
+
   /** Headline numbers for the leaderboard page. */
   async function stats() {
     return x.one(
@@ -507,12 +574,13 @@ function make(x) {
   async function playerProfile(userId) {
     const user = await getUserById(userId);
     if (!user || !user.is_active) throw new NotFoundError('Player not found.');
-    const standing = (await leaderboard()).find((r) => r.userId === userId) || {
+    const standing = (await leaderboardDetailed()).find((r) => r.userId === userId) || {
       rank: null, userId, username: user.username, points: 0, matchPoints: 0, adjustmentPoints: 0,
-      played: 0, firsts: 0, seconds: 0, thirds: 0, fourths: 0,
+      played: 0, firsts: 0, seconds: 0, thirds: 0, fourths: 0, movement: null, form: [], winStreak: 0, winRate: 0,
     };
     return {
       standing,
+      games: await perGameStats(userId),
       matches: await listMatches({ userId, limit: 200 }),
       adjustments: await listAdjustments({ userId, includeVoided: false }),
     };
@@ -528,7 +596,7 @@ function make(x) {
     listGames, getGameByName, createGame, updateGame,
     createMatch, updateMatch, setMatchVoided, getMatch, listMatches,
     createAdjustment, setAdjustmentVoided, listAdjustments,
-    leaderboard, stats, playerProfile,
+    leaderboard, leaderboardDetailed, perGameStats, stats, playerProfile,
   };
 }
 

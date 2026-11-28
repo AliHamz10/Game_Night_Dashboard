@@ -323,3 +323,56 @@ test('login is rate limited', async (t) => {
   for (let i = 0; i < 21; i++) last = await c.post('/api/auth/login', { username: 'admin', password: 'bad' });
   assert.equal(last.status, 429);
 });
+
+test('leaderboard details: movement, form, streaks, per-game stats', async (t) => {
+  const srv = await startServer();
+  t.after(srv.close);
+  const admin = client(srv.base);
+  await admin.post('/api/auth/login', { username: 'admin', password: 'adminpass' });
+  const ids = {};
+  for (const n of ['Amy', 'Ben', 'Cat']) ids[n] = (await admin.post('/api/admin/users', { username: n, password: 'secret1' })).data.user.id;
+  const kart = (await admin.post('/api/admin/games', { name: 'Kart', kind: 'digital' })).data.game.id;
+  const at = (min) => new Date(Date.UTC(2026, 0, 1, 20, min)).toISOString();
+  const play = (order, min) => admin.post('/api/admin/matches', {
+    gameId: kart, playedAt: at(min),
+    seats: order.map((n, i) => ({ place: i + 1, userId: n ? ids[n] : null })),
+  });
+
+  // First match: no movement info yet.
+  await play(['Amy', 'Ben', null, null], 0);
+  let lb = (await admin.get('/api/leaderboard')).data.leaderboard;
+  let by = Object.fromEntries(lb.map((r) => [r.username, r]));
+  assert.equal(by.Amy.movement, null);
+  assert.deepEqual(by.Amy.form, [1]);
+  assert.equal(by.Amy.winStreak, 1);
+
+  // Ben wins twice: overtakes Amy (Amy 2 pts, Ben 1 + 2 + 2 = 5).
+  await play(['Ben', 'Cat', 'Amy', null], 10);
+  await play(['Ben', null, 'Amy', 'Cat'], 20);
+  lb = (await admin.get('/api/leaderboard')).data.leaderboard;
+  by = Object.fromEntries(lb.map((r) => [r.username, r]));
+  assert.equal(by.Ben.rank, 1);
+  assert.equal(by.Ben.movement, 0, 'Ben was already 1st before the last match');
+  assert.equal(by.Ben.winStreak, 2);
+  assert.deepEqual(by.Ben.form, [1, 1, 2], 'newest first');
+  assert.deepEqual(by.Amy.form, [3, 3, 1]);
+  assert.equal(by.Amy.winStreak, 0);
+  assert.equal(Math.round(by.Ben.winRate * 100), 67);
+
+  // Cat wins next: climbs from 3rd to 2nd (Cat 1 + 2 = 3 > Amy 2).
+  await play(['Cat', null, 'Amy', null], 30);
+  lb = (await admin.get('/api/leaderboard')).data.leaderboard;
+  by = Object.fromEntries(lb.map((r) => [r.username, r]));
+  assert.equal(by.Cat.rank, 2);
+  assert.equal(by.Cat.movement, 1);
+  assert.equal(by.Amy.movement, -1);
+
+  // Per-game stats on the player page.
+  const prof = (await admin.get(`/api/players/${ids.Ben}`)).data;
+  assert.equal(prof.games.length, 1);
+  assert.deepEqual(
+    { name: prof.games[0].name, played: prof.games[0].played, wins: prof.games[0].wins, points: prof.games[0].points },
+    { name: 'Kart', played: 3, wins: 2, points: 5 }
+  );
+  assert.deepEqual(prof.standing.form, [1, 1, 2]);
+});

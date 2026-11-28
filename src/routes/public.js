@@ -18,7 +18,7 @@ module.exports = function publicRoutes({ store, rules }) {
 
   r.get('/leaderboard', async (_req, res) => {
     res.set('Cache-Control', 'no-store');
-    const [leaderboard, stats] = await Promise.all([store.leaderboard(), store.stats()]);
+    const [leaderboard, stats] = await Promise.all([store.leaderboardDetailed(), store.stats()]);
     res.json({
       leaderboard,
       stats: {
