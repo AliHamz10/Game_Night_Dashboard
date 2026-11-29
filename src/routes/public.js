@@ -4,7 +4,7 @@ const express = require('express');
 const { parseId } = require('./util');
 
 /** Endpoints anyone can read: leaderboard, recent results, player pages. */
-module.exports = function publicRoutes({ store, rules }) {
+module.exports = function publicRoutes({ store, rules, config }) {
   const r = express.Router();
 
   r.get('/meta', async (req, res) => {
@@ -12,6 +12,7 @@ module.exports = function publicRoutes({ store, rules }) {
     res.json({
       rules,
       ...(await store.getSettings()),
+      gameApiEnabled: !!config.gameApiKey,
       user: req.user ? store.publicUser(req.user) : null,
     });
   });

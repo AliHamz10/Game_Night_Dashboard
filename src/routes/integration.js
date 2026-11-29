@@ -7,6 +7,8 @@ const { optionalText, requiredText, optionalDate } = require('./util');
 /**
  * Machine-to-machine API for digital games to report finished matches.
  *
+ *   GET  /api/integration/players   active player names (to validate input)
+ *   GET  /api/integration/games     active games and their kind
  *   POST /api/integration/matches
  *   Authorization: Bearer <GAME_API_KEY>
  *   {
@@ -27,11 +29,26 @@ const { optionalText, requiredText, optionalDate } = require('./util');
 module.exports = function integrationRoutes({ store, auth }) {
   const r = express.Router();
 
+  // Read-only lookups so a game can validate names before reporting.
+  r.get('/players', auth.requireGameKey, async (_req, res) => {
+    const users = await store.listUsers();
+    res.json({ players: users.filter((u) => u.isActive).map((u) => ({ username: u.username })) });
+  });
+
+  r.get('/games', auth.requireGameKey, async (_req, res) => {
+    const games = await store.listGames();
+    res.json({ games: games.map((g) => ({ name: g.name, kind: g.kind })) });
+  });
+
   r.post('/matches', auth.requireGameKey, async (req, res) => {
     const body = req.body || {};
     const gameName = requiredText(body.game, { max: 60, field: 'game' });
     const game = await store.getGameByName(gameName);
     if (!game) throw new ValidationError(`Unknown game "${gameName}". An admin must add it first.`);
+    // Physical (table) games are always entered by an admin; only online games report automatically.
+    if (game.kind !== 'digital') {
+      throw new ValidationError(`"${game.name}" is a physical game. Its results are entered by an admin, not the Game API.`);
+    }
     if (!Array.isArray(body.seats)) throw new ValidationError('seats must be an array.');
 
     const seats = [];

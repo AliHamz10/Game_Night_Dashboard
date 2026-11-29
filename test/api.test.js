@@ -393,3 +393,37 @@ test('event name: admins set it, everyone sees it in /api/meta', async (t) => {
   r = await anon.patch('/api/admin/settings', { eventName: 'Hacked' });
   assert.equal(r.status, 401);
 });
+
+test('game API lookups and status flag', async (t) => {
+  const srv = await startServer();
+  t.after(srv.close);
+  const anon = client(srv.base);
+  const auth = { Authorization: `Bearer ${GAME_KEY}` };
+  assert.equal((await anon.get('/api/meta')).data.gameApiEnabled, true);
+  assert.equal((await anon.get('/api/integration/players')).status, 401);
+  assert.equal((await anon.get('/api/integration/games', { Authorization: 'Bearer nope' })).status, 401);
+
+  const admin = client(srv.base);
+  await admin.post('/api/auth/login', { username: 'admin', password: 'adminpass' });
+  await admin.post('/api/admin/users', { username: 'Kim', password: 'secret1' });
+  await admin.post('/api/admin/games', { name: 'Kart', kind: 'digital' });
+
+  const players = (await anon.get('/api/integration/players', auth)).data.players.map((p) => p.username);
+  assert.ok(players.includes('Kim'));
+  assert.ok(!('password_hash' in (await anon.get('/api/integration/players', auth)).data.players[0]));
+  assert.deepEqual((await anon.get('/api/integration/games', auth)).data.games, [{ name: 'Kart', kind: 'digital' }]);
+});
+
+test('game API refuses physical games (admins enter those)', async (t) => {
+  const srv = await startServer();
+  t.after(srv.close);
+  const admin = client(srv.base);
+  await admin.post('/api/auth/login', { username: 'admin', password: 'adminpass' });
+  for (const n of ['Ann', 'Bob', 'Cid']) await admin.post('/api/admin/users', { username: n, password: 'secret1' });
+  await admin.post('/api/admin/games', { name: 'Catan', kind: 'physical' });
+  const r = await client(srv.base).post('/api/integration/matches', {
+    game: 'Catan', seats: [{ place: 1, username: 'Ann' }, { place: 2, username: 'Bob' }, { place: 3, username: 'Cid' }],
+  }, { Authorization: `Bearer ${GAME_KEY}` });
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /physical game/);
+});

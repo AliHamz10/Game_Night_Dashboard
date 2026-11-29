@@ -647,7 +647,7 @@
           <ol class="how-steps">
             ${step(1, 'key', 'Log in as admin', 'Use <b>Organizer login</b> (bottom of every page) with the admin account set up when the site was deployed.')}
             ${step(2, 'dice', 'Set up the evening', 'In <b>Admin → Settings</b> name the event. In <b>Admin → Games</b> add tonight\'s games as <b>At the table</b> or <b>Digital</b>.')}
-            ${step(3, 'plus', 'Enter each result', 'When a game ends, open <b>Admin → Record match</b>, pick the game and who finished 1st–4th, and save. Points are added instantly. Tapped the wrong name? Hit <b>Undo</b>.')}
+            ${step(3, 'plus', 'Results', '<b>Online games</b> send their results automatically. For <b>table games</b>, open <b>Admin → Record match</b> when a game ends, pick who finished 1st–4th and save. Tapped the wrong name? Hit <b>Undo</b>.')}
             ${step(4, 'adjust', 'Fix and adjust', '<b>Matches</b> lets you edit or void any result. <b>Points</b> adds or removes points by hand, with a reason, for bonuses or corrections.')}
             ${step(5, 'tv', 'Put the board on the TV', 'Open <b>TV mode</b> on the big screen. It refreshes on its own, shows the join QR code and celebrates new leaders.')}
           </ol>
@@ -1246,8 +1246,8 @@
           <div class="field"><label for="g-name">Name</label><input id="g-name" name="name" required maxlength="60" placeholder="e.g. Catan"></div>
           <div class="field"><label>Type</label>
             <div class="choice-group" role="radiogroup" aria-label="Game type">
-              <label class="choice"><input type="radio" name="kind" value="physical" checked>${ICON.users}<span><span class="ctitle">At the table</span><span class="csub">Physical game, 3+ players</span></span></label>
-              <label class="choice"><input type="radio" name="kind" value="digital">${ICON.globe}<span><span class="ctitle">Digital</span><span class="csub">Bots fill empty seats</span></span></label>
+              <label class="choice"><input type="radio" name="kind" value="physical" checked>${ICON.users}<span><span class="ctitle">At the table</span><span class="csub">Admin enters results, 3+ players</span></span></label>
+              <label class="choice"><input type="radio" name="kind" value="digital">${ICON.globe}<span><span class="ctitle">Digital</span><span class="csub">Scores arrive automatically</span></span></label>
             </div></div>
           <button type="submit" class="btn-full">${ICON.plus} Add game</button>
         </form>
@@ -1337,6 +1337,23 @@
             <p class="small muted">Send this link, or let people scan the code:</p>
             <div class="share-qr">${qrSvg(joinUrl(), 'QR code for the registration page')}</div>
             <div class="row copy-row"><code>${esc(joinUrl())}</code><button type="button" class="small secondary" data-copy-link>Copy link</button></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><h2>Automatic scores</h2>
+              ${state.meta.gameApiEnabled ? '<span class="chip good">On</span>' : '<span class="chip">Off</span>'}</div>
+            <p class="small muted">Online games can report finished matches themselves, so nobody has to type them in.
+              ${state.meta.gameApiEnabled ? 'The game sends each result with the secret game key.' : 'Set <code>GAME_API_KEY</code> on the server to switch it on.'}</p>
+            <pre>POST ${esc(location.origin)}/api/integration/matches
+Authorization: Bearer &lt;GAME_API_KEY&gt;
+
+{ "game": "Mario Kart",
+  "externalId": "room-7-round-2",
+  "seats": [
+    { "place": 1, "username": "Sara" },
+    { "place": 2, "bot": true },
+    { "place": 3, "username": "Ali" } ] }</pre>
+            <p class="tiny muted">Missing seats become bots. Sending the same <code>externalId</code> twice counts once.
+              The game must exist under Games and every name must be a registered player. Full guide: <code>docs/GAME_API.md</code>.</p>
           </div>
           <div class="card">
             <h2>Export</h2>

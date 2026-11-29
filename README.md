@@ -83,9 +83,11 @@ docker run -p 3000:3000 -v gamenight-data:/app/data \
 
 To change the rules, edit `SEATS_PER_MATCH`, `POINTS_BY_PLACE` and `MIN_HUMANS_PHYSICAL` in `src/config.js`. Points already recorded don't change retroactively.
 
-## Game API (optional, for digital games)
+## Game API (automatic scores for online games)
 
-Not needed for the test evening, where admins type in results. It's disabled unless `GAME_API_KEY` is set.
+Online (digital) games report results automatically; physical table games are entered by an admin.
+Enabled when `GAME_API_KEY` is set (it is in production). Full developer guide: [`docs/GAME_API.md`](docs/GAME_API.md),
+runnable example: [`examples/report-match.mjs`](examples/report-match.mjs).
 
 ```http
 POST /api/integration/matches
