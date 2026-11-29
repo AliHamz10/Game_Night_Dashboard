@@ -87,6 +87,11 @@ curl -X POST https://game-night-alihamzasworld.vercel.app/api/integration/matche
 
 Node.js (18+): see [`examples/report-match.mjs`](../examples/report-match.mjs).
 
+Next.js game (App Router): drop [`examples/nextjs-game-night.ts`](../examples/nextjs-game-night.ts)
+into the game, set `GAME_NIGHT_URL` and `GAME_NIGHT_API_KEY` as server-side env vars on the
+game's Vercel project, and call `reportMatchToGameNight(game, matchId, players)` from server
+code when a match ends.
+
 ```bash
 GAME_API_KEY=... node examples/report-match.mjs "Mario Kart" Sara bot Ali
 ```
