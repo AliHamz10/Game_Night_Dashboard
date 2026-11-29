@@ -310,6 +310,24 @@
     $menuBtn.setAttribute('aria-expanded', 'false');
   }
 
+  // ---------------------------------------------------------- dark mode
+  const $themeBtn = document.getElementById('theme-btn');
+  const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  const effectiveTheme = () => document.documentElement.dataset.theme || (darkQuery.matches ? 'dark' : 'light');
+  function syncThemeButton() {
+    const dark = effectiveTheme() === 'dark';
+    $themeBtn.classList.toggle('is-dark', dark);
+    $themeBtn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+  }
+  $themeBtn.addEventListener('click', () => {
+    const next = effectiveTheme() === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('gn-theme', next); } catch { /* not persisted */ }
+    syncThemeButton();
+  });
+  darkQuery.addEventListener('change', syncThemeButton);
+  syncThemeButton();
+
   $menuBtn.addEventListener('click', () => {
     const open = !$nav.classList.contains('open');
     $nav.classList.toggle('open', open);
@@ -467,10 +485,10 @@
   function rulesHtml() {
     const rules = state.meta.rules;
     return `<div class="rules">
-      <span class="chip">🥇 1st = ${ptsLabel(rules.pointsByPlace[1])}</span>
-      <span class="chip">🥈 2nd = ${ptsLabel(rules.pointsByPlace[2])}</span>
-      <span class="chip" title="Seats without a player are bots. Bots take placements but never get points.">🤖 ${rules.seatsPerMatch} seats, empty = bots</span>
-      <span class="chip physical">🎲 Table games: ${rules.minHumansPhysical}+ players</span>
+      <span class="chip" title="1st place">🥇 +${rules.pointsByPlace[1]}</span>
+      <span class="chip" title="2nd place">🥈 +${rules.pointsByPlace[2]}</span>
+      <span class="chip" title="${rules.seatsPerMatch} seats per match. Empty seats are bots: they take places but never score.">🤖 bots score 0</span>
+      <a class="chip link-chip" href="#/how">Rules →</a>
     </div>`;
   }
 
@@ -491,18 +509,19 @@
   function actionStackHtml() {
     const u = me();
     let items;
+    const tv = (color) => bigBtn('#/tv', `${color} tv-action`, 'tv', 'TV mode');
     if (!u) {
       items = [
         state.meta.registrationOpen ? bigBtn('#/register', 'blue', 'users', 'Join game night', 'Create your player') : bigBtn('#/login', 'blue', 'key', 'Log in'),
         state.meta.registrationOpen ? bigBtn('#/login', 'yellow', 'key', 'Log in', 'Already registered') : '',
-        bigBtn('#/tv', 'white', 'tv', 'TV mode'),
+        tv('white'),
       ];
     } else if (u.isAdmin) {
-      items = [bigBtn('#/admin/record', 'blue', 'plus', 'Record a match'), bigBtn('#/tv', 'yellow', 'tv', 'TV mode'), bigBtn(`#/player/${u.id}`, 'white', 'user', 'My stats')];
+      items = [bigBtn('#/admin/record', 'blue', 'plus', 'Record a match'), bigBtn(`#/player/${u.id}`, 'yellow', 'user', 'My stats'), tv('white')];
     } else {
-      items = [bigBtn(`#/player/${u.id}`, 'blue', 'user', 'My stats'), bigBtn('#/tv', 'yellow', 'tv', 'TV mode')];
+      items = [bigBtn(`#/player/${u.id}`, 'blue', 'user', 'My stats'), tv('yellow')];
     }
-    return `<div class="actions-stack">${items.join('')}</div><div class="spacer-18"></div>`;
+    return `<div class="actions-stack">${items.join('')}</div>`;
   }
 
   // ---------------------------------------------------------------- views
@@ -510,29 +529,35 @@
 
   views.leaderboard = async () => {
     const draw = async () => {
-      const [{ leaderboard, stats }, { matches }] = await Promise.all([api('GET', '/leaderboard'), api('GET', '/matches/recent?limit=10')]);
-      render(`
+      const [{ leaderboard, stats }, { matches }] = await Promise.all([api('GET', '/leaderboard'), api('GET', '/matches/recent?limit=20')]);
+      const shown = state.showAllResults ? matches : matches.slice(0, 4);
+      const hl = highlightsHtml(leaderboard);
+      const changed = render(`
         <div class="page-head">
           <div><div class="eyebrow">${esc(eventName())}</div><h1>Leaderboard</h1></div>
-          <span class="live"><span class="live-dot"></span>Live</span>
+          <div class="head-side"><span class="live"><span class="live-dot"></span>Live</span>${rulesHtml()}</div>
         </div>
         <div class="only-mobile">${actionStackHtml()}</div>
-        ${rulesHtml()}
         ${statsHtml(stats)}
-        ${highlightsHtml(leaderboard)}
-        <div class="grid-2">
-          <section>
+        <div class="lb-layout">
+          <section class="stack">
             ${leaderboard.length ? podiumHtml(leaderboard) : ''}
             <div class="card flush">${leaderboardTable(leaderboard)}</div>
           </section>
-          <aside>
+          <aside class="stack">
             <div class="only-desktop">${actionStackHtml()}</div>
+            ${hl ? `<div class="card"><div class="card-title"><h2>Highlights</h2></div>${hl}</div>` : ''}
             <div class="card">
-              <div class="card-title"><h2>Recent results</h2></div>
-              ${matches.length ? `<div class="feed">${matches.map((m) => matchHtml(m)).join('')}</div>` : '<div class="empty-state"><div class="big">🃏</div><p>No matches played yet.</p></div>'}
+              <div class="card-title"><h2>Recent results</h2>${matches.length ? `<span class="muted tiny">${matches.length} played</span>` : ''}</div>
+              ${matches.length ? `<div class="feed">${shown.map((m) => matchHtml(m)).join('')}</div>` : '<div class="empty-state"><div class="big">🃏</div><p>No matches played yet.</p></div>'}
+              ${matches.length > 4 ? `<button type="button" class="secondary small btn-full more-btn" data-toggle-results>${state.showAllResults ? 'Show less' : `Show all ${matches.length} results`}</button>` : ''}
             </div>
           </aside>
         </div>`);
+      if (changed) $app.querySelector('[data-toggle-results]')?.addEventListener('click', () => {
+        state.showAllResults = !state.showAllResults;
+        draw().catch(() => {});
+      });
     };
     await draw();
     every(15000, () => draw().catch(() => {}));
@@ -1284,13 +1309,14 @@
           <h2>Activity log</h2>
           <div class="table-wrap"><table class="plain">
             <thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
-            <tbody>${entries.map((e) => `
-              <tr><td class="tiny muted">${fmtTime(e.created_at)}</td>
+            <tbody>${entries.map((e, i) => `
+              <tr class="${i >= 12 ? 'audit-extra hidden' : ''}"><td class="tiny muted">${fmtTime(e.created_at)}</td>
                   <td class="small">${esc(e.actor || (e.action.startsWith('match') ? 'game API' : 'system'))}</td>
                   <td class="small"><strong>${esc(AUDIT_LABEL[e.action] || e.action)}</strong><br><span class="muted">${esc(auditDetails(e))}</span></td></tr>`).join('')}
             </tbody></table></div>
+          ${entries.length > 12 ? `<button type="button" class="secondary small btn-full more-btn" data-more-audit>Show all ${entries.length} entries</button>` : ''}
         </section>
-        <aside>
+        <aside class="stack">
           <form class="card" id="event-form">
             <h2>Event</h2>
             <p class="small muted">Shown on the leaderboard, the TV screen and the browser tab.</p>
@@ -1320,6 +1346,10 @@
         </aside>
       </div>`);
     bindCopy($el);
+    $el.querySelector('[data-more-audit]')?.addEventListener('click', (e) => {
+      $el.querySelectorAll('.audit-extra').forEach((r) => r.classList.remove('hidden'));
+      e.currentTarget.remove();
+    });
     onSubmit(document.getElementById('event-form'), async (data) => {
       await api('PATCH', '/admin/settings', { eventName: data.eventName });
       await refreshMeta();
