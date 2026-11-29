@@ -177,10 +177,19 @@ async function openDatabase({ databaseUrl, pgliteDir } = {}) {
   if (databaseUrl) {
     const { Pool } = require('pg');
     const local = /localhost|127\.0\.0\.1/.test(databaseUrl);
+    const noSsl = local || /sslmode=disable/.test(databaseUrl);
+    // Hosted Postgres (Neon) has publicly trusted certificates: verify them.
+    // 'require'/'prefer'/'verify-ca' are already treated as verify-full by pg;
+    // spelling it out keeps that behaviour and silences pg's deprecation warning.
+    const connectionString = noSsl
+      ? databaseUrl
+      : /sslmode=/.test(databaseUrl)
+        ? databaseUrl.replace(/sslmode=(require|prefer|verify-ca)/, 'sslmode=verify-full')
+        : `${databaseUrl}${databaseUrl.includes('?') ? '&' : '?'}sslmode=verify-full`;
     const pool = new Pool({
-      connectionString: databaseUrl,
+      connectionString,
       max: Number(process.env.PG_POOL_MAX) || 3,
-      ssl: local || /sslmode=disable/.test(databaseUrl) ? false : { rejectUnauthorized: false },
+      ...(noSsl ? { ssl: false } : {}),
       idleTimeoutMillis: 10_000,
     });
     db = wrapPg(pool);
