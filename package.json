@@ -1,0 +1,21 @@
+{
+  "name": "game-night-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Accounts, leaderboard and admin panel for game night. Tracks placements (1st = 2 pts, 2nd = 1 pt) with bot-filled 4-seat matches.",
+  "main": "server.js",
+  "type": "commonjs",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.16",
+    "express": "^5.1.0",
+    "pg": "^8.23.1"
+  }
+}
