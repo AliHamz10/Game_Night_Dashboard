@@ -300,6 +300,7 @@
     $nav.innerHTML = html;
     applyDynamic($nav);
     const foot = [['#/how', 'How it works'], ['#/tv', 'TV mode']];
+    if (u && state.meta && state.meta.feedbackOpen) foot.push(['#/feedback', 'Feedback']);
     if (!u) foot.push(['#/login', 'Organizer login']);
     else if (u.isAdmin) foot.push(['#/admin', 'Admin portal']);
     document.getElementById('foot-links').innerHTML = foot.map(([h, t]) => `<a href="${h}">${t}</a>`).join('<span aria-hidden="true">·</span>');
@@ -521,6 +522,7 @@
     } else {
       items = [bigBtn(`#/player/${u.id}`, 'blue', 'user', 'My stats'), tv('yellow')];
     }
+    if (u && state.meta.feedbackOpen) items.splice(1, 0, bigBtn('#/feedback', 'yellow', 'star', 'Give feedback', 'How was tonight?'));
     return `<div class="actions-stack">${items.join('')}</div>`;
   }
 
@@ -832,10 +834,218 @@
       </div>`);
   };
 
+  // ------------------------------------------------------------- feedback
+  let questionsCache = null;
+  async function loadQuestions() {
+    questionsCache = await api('GET', '/feedback/questions');
+    return questionsCache;
+  }
+
+  const NUMERIC_Q = new Set(['rating', 'likert', 'nps']);
+
+  /** One question as HTML. Buttons carry data-q/data-v; text fields carry data-q. */
+  function questionHtml(q, value, { num = null, scale5 = [] } = {}) {
+    const label = `<div class="fb-label">${num ? `<span class="fb-num">${num}.</span>` : ''}<span>${esc(q.label)}</span></div>`;
+    const pressed = (v) => (value !== undefined && value !== null && String(value) === String(v) ? 'true' : 'false');
+    const btn = (v, text) => `<button type="button" data-q="${q.id}" data-v="${esc(v)}" aria-pressed="${pressed(v)}">${text}</button>`;
+    let body;
+    if (q.type === 'text') {
+      body = q.short
+        ? `<input type="text" maxlength="500" data-q="${q.id}" value="${esc(value ?? '')}" placeholder="Optional" aria-label="${esc(q.label)}">`
+        : `<textarea maxlength="500" data-q="${q.id}" placeholder="Optional" aria-label="${esc(q.label)}">${esc(value ?? '')}</textarea>`;
+    } else if (q.type === 'single') {
+      body = `<div class="fb-options" role="group" aria-label="${esc(q.label)}">${q.options.map((o) => btn(o, esc(o))).join('')}</div>`;
+    } else if (q.type === 'nps') {
+      body = `<div class="fb-scale nps" role="group" aria-label="${esc(q.label)}">${Array.from({ length: 11 }, (_, i) => btn(i, i)).join('')}</div>
+        <div class="fb-hint"><span>Not at all</span><span>Definitely</span></div>`;
+    } else if (q.type === 'likert') {
+      body = `<div class="fb-scale likert" role="group" aria-label="${esc(q.label)}">${scale5.map((l, i) => btn(i + 1, esc(l))).join('')}</div>`;
+    } else {
+      body = `<div class="fb-scale" role="group" aria-label="${esc(q.label)}">${[1, 2, 3, 4, 5].map((n) => btn(n, n)).join('')}</div>
+        ${q.low || q.high ? `<div class="fb-hint"><span>${esc(q.low || '')}</span><span>${esc(q.high || '')}</span></div>` : ''}`;
+    }
+    return `<div class="fb-q" data-qid="${q.id}">${label}${body}</div>`;
+  }
+
+  /**
+   * Delegated answer handling for everything rendered with questionHtml()
+   * inside $root. Tapping a pressed button clears it. onChange(id, value).
+   */
+  function bindQuestions($root, questions, onChange) {
+    const types = Object.fromEntries(questions.map((q) => [q.id, q.type]));
+    $root.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-q]');
+      if (!btn || !$root.contains(btn)) return;
+      const was = btn.getAttribute('aria-pressed') === 'true';
+      btn.closest('.fb-q').querySelectorAll('button[data-q]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      if (!was) btn.setAttribute('aria-pressed', 'true');
+      const id = btn.dataset.q;
+      onChange(id, was ? undefined : NUMERIC_Q.has(types[id]) ? Number(btn.dataset.v) : btn.dataset.v);
+    });
+    $root.addEventListener('input', (e) => {
+      const el = e.target.closest('[data-q]');
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) onChange(el.dataset.q, el.value.trim() || undefined);
+    });
+  }
+
+  const setAnswer = (obj, id, value) => { if (value === undefined) delete obj[id]; else obj[id] = value; };
+
+  /**
+   * "Ask the table": the quick check-in for every real player of one match.
+   * Used right after an admin records a match and from the match list.
+   */
+  async function checkinPanel($el, matchId, { onDone, backHref } = {}) {
+    const { match, feedback, questions } = await api('GET', `/admin/matches/${matchId}/feedback`);
+    const players = match.seats.filter((s) => !s.isBot);
+    const answers = Object.fromEntries(players.map((p) => [p.userId, { ...((feedback.find((f) => f.userId === p.userId) || {}).answers || {}) }]));
+    let current = players.length ? players[0].userId : null;
+    const answered = (uid) => Object.keys(answers[uid] || {}).length > 0;
+
+    fill($el, `
+      <div class="card" id="checkin">
+        <div class="card-title"><div><div class="eyebrow">Ask the table</div>
+          <h2>${esc(match.game.name)} <span class="chip ${esc(match.game.kind)}">${esc(match.game.kind)}</span> <span class="muted small">match #${match.id}</span></h2></div>
+          ${backHref ? `<a class="btn secondary small" href="${backHref}">Back</a>` : ''}</div>
+        ${players.length === 0 ? '<div class="empty-state"><div class="big">🤖</div><p>Only bots in this match, nobody to ask.</p></div>' : `
+        <p class="fb-intro">Six quick questions per player, while it's fresh. Read the scale out once ("one is not fun, five is great"), then just ask the number. Everything is optional; tap an answer again to clear it.</p>
+        <div class="fb-players" id="fb-players" role="tablist"></div>
+        <div id="fb-questions"></div>
+        <div class="fb-actions">
+          <button type="button" class="secondary small" data-skip>Skip, do it later</button>
+          <span class="spacer"></span>
+          <button type="button" class="secondary" data-next>Next player →</button>
+          <button type="button" data-save>Save feedback</button>
+        </div>`}
+      </div>`);
+    if (players.length === 0) {
+      $el.querySelector('.card').insertAdjacentHTML('beforeend', `<div class="fb-actions"><button type="button" class="secondary" data-skip>Continue</button></div>`);
+      $el.querySelector('[data-skip]').addEventListener('click', () => onDone && onDone());
+      return;
+    }
+
+    const $tabs = $el.querySelector('#fb-players');
+    const $qs = $el.querySelector('#fb-questions');
+
+    function drawTabs() {
+      $tabs.innerHTML = players.map((p) => `
+        <button type="button" role="tab" aria-selected="${p.userId === current}" class="${p.userId === current ? 'active' : ''} ${answered(p.userId) ? 'done' : ''}" data-player="${p.userId}">
+          ${avatar(p.username)}<span>${esc(p.username)}</span><span class="fb-place">${PLACE_LABEL[p.place]}</span></button>`).join('');
+      applyDynamic($tabs);
+    }
+    function drawQuestions() {
+      const a = answers[current];
+      $qs.innerHTML = questions.map((q) => questionHtml(q, a[q.id])).join('');
+      $el.querySelector('[data-next]').classList.toggle('hidden', players.length < 2);
+    }
+    drawTabs();
+    drawQuestions();
+
+    $tabs.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-player]');
+      if (!b) return;
+      current = Number(b.dataset.player);
+      drawTabs();
+      drawQuestions();
+    });
+    bindQuestions($qs, questions, (id, value) => { setAnswer(answers[current], id, value); drawTabs(); });
+
+    $el.querySelector('[data-next]').addEventListener('click', () => {
+      const i = players.findIndex((p) => p.userId === current);
+      current = players[(i + 1) % players.length].userId;
+      drawTabs();
+      drawQuestions();
+      $qs.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
+    });
+    $el.querySelector('[data-skip]').addEventListener('click', () => onDone && onDone());
+    $el.querySelector('[data-save]').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        await api('PUT', `/admin/matches/${match.id}/feedback`, { players: players.map((p) => ({ userId: p.userId, answers: answers[p.userId] })) });
+        const n = players.filter((p) => answered(p.userId)).length;
+        toast(n ? `Feedback saved for ${n} player${n === 1 ? '' : 's'}.` : 'No answers given, nothing saved.');
+        if (onDone) onDone();
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally { btn.disabled = false; }
+    });
+  }
+
+  /** End-of-night questionnaire, one section per step. */
+  views.feedback = async () => {
+    if (!me()) { location.hash = '#/login'; return; }
+    const [q, { response }] = await Promise.all([loadQuestions(), api('GET', '/feedback/mine')]);
+    if (!q.open) {
+      render(`<div class="narrow"><div class="card empty-state"><div class="big">💬</div><h3>Feedback is closed</h3>
+        <p>The organisers open it at the end of the evening.${response ? ' Your earlier answers are saved.' : ''}</p><a class="btn" href="#/">Back to the leaderboard</a></div></div>`);
+      return;
+    }
+    const KEY = `gn-feedback-${me().id}`;
+    let answers = {};
+    if (response && response.answers) answers = { ...response.answers };
+    else { try { answers = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { answers = {}; } }
+    const remember = () => { try { localStorage.setItem(KEY, JSON.stringify(answers)); } catch { /* ignore */ } };
+    const visible = () => q.sections.filter((s) => !s.showIf || Object.entries(s.showIf).every(([id, allowed]) => allowed.includes(answers[id])));
+    let step = 0;
+
+    function draw() {
+      const secs = visible();
+      step = Math.max(0, Math.min(step, secs.length - 1));
+      const sec = secs[step];
+      const offset = secs.slice(0, step).reduce((n, s) => n + s.questions.length, 0);
+      const last = step === secs.length - 1;
+      render(`
+        <div class="narrow">
+          <div class="page-head"><div><div class="eyebrow">${esc(q.title)}</div><h1>${esc(sec.title)}</h1></div></div>
+          ${step === 0 ? `<p class="lead">${esc(q.intro)}${response ? ' You already sent answers; saving again replaces them.' : ''}</p>` : ''}
+          <div class="card">
+            <div class="fb-progress"><span>${step + 1} of ${secs.length}</span><span class="track"><span class="fill" data-w="${Math.round(((step + 1) / secs.length) * 100)}"></span></span></div>
+            ${sec.note ? `<p class="muted small">${esc(sec.note)}</p>` : ''}
+            <div id="fb-questions">${sec.questions.map((qq, i) => questionHtml(qq, answers[qq.id], { num: offset + i + 1, scale5: q.scale5 })).join('')}</div>
+            <div class="form-error alert error hidden" id="fb-error"></div>
+            <div class="fb-actions">
+              ${step > 0 ? '<button type="button" class="secondary" data-prev>← Back</button>' : '<a class="btn secondary" href="#/">Cancel</a>'}
+              <span class="spacer"></span>
+              ${last ? '<button type="button" data-submit>Send feedback</button>' : '<button type="button" data-next>Next →</button>'}
+            </div>
+          </div>
+        </div>`);
+      const $qs = document.getElementById('fb-questions');
+      bindQuestions($qs, sec.questions, (id, value) => { setAnswer(answers, id, value); remember(); });
+      $app.querySelector('[data-prev]')?.addEventListener('click', () => { step--; draw(); });
+      $app.querySelector('[data-next]')?.addEventListener('click', () => {
+        if (step === 0 && !answers.played) { showError('Tell us which versions you played first.'); return; }
+        step++; draw();
+      });
+      $app.querySelector('[data-submit]')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+          const { response: saved } = await api('PUT', '/feedback', { answers });
+          try { localStorage.removeItem(KEY); } catch { /* ignore */ }
+          confetti({ count: 80, duration: 1800 });
+          render(`<div class="narrow"><div class="card fb-done"><div class="big">🙏</div><h2>${saved.updated ? 'Updated. Thank you!' : 'Thank you!'}</h2>
+            <p class="muted">Your answers are with the organisers. You can come back and change them while feedback is open.</p>
+            <div class="fb-actions"><span class="spacer"></span><a class="btn" href="#/">Back to the leaderboard</a><span class="spacer"></span></div></div></div>`);
+        } catch (err) {
+          showError(err.message);
+          btn.disabled = false;
+        }
+      });
+      function showError(msg) {
+        const box = document.getElementById('fb-error');
+        box.textContent = msg;
+        box.classList.remove('hidden');
+      }
+    }
+    draw();
+  };
+
   // ---------------------------------------------------------------- admin
   const ADMIN_TABS = [
     ['record', 'Record match', 'plus'],
     ['matches', 'Matches', 'list'],
+    ['feedback', 'Feedback', 'star'],
     ['points', 'Points', 'adjust'],
     ['players', 'Players', 'users'],
     ['games', 'Games', 'dice'],
@@ -1029,6 +1239,15 @@
         form.elements.notes.value = '';
         form.elements.playedAt.value = toLocalInput();
         updatePreview();
+        // Now ask the players at the table for quick feedback on that match.
+        const panel = document.createElement('div');
+        form.parentNode.insertBefore(panel, form);
+        form.classList.add('hidden');
+        const back = () => { panel.remove(); form.classList.remove('hidden'); form.elements.gameId.focus(); };
+        try {
+          await checkinPanel(panel, match.id, { onDone: back });
+          panel.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
+        } catch (err) { toast(err.message, 'error'); back(); }
       }
     });
   };
@@ -1053,6 +1272,7 @@
             <td>${seatText(m)}</td>
             <td class="small muted">${m.source === 'integration' ? 'game API' : esc(m.createdBy || 'admin')}${m.updatedAt ? '<br>edited' : ''}</td>
             <td><div class="actions">
+              <a class="btn small ${m.feedbackCount ? 'secondary' : 'yellow'}" href="#/admin/feedback/${m.id}" title="Quick check-in with the players">${m.feedbackCount ? `Feedback ✓ ${m.feedbackCount}` : 'Ask feedback'}</a>
               ${m.voided
                 ? `<button class="small secondary" data-restore="${m.id}">Restore</button>`
                 : `<a class="btn small secondary" href="#/admin/record/${m.id}">Edit</a><button class="small danger" data-void="${m.id}">Void</button>`}
@@ -1075,6 +1295,123 @@
           toast('Match restored.');
           adminViews.matches($el);
         }
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  };
+
+  // ---- Feedback: check-in for one match, or the results dashboard
+  const pct = (n) => (n === null || n === undefined ? '–' : `${n}%`);
+  const avg = (n, of = 5) => (n === null || n === undefined ? '–' : `${n}<small>/${of}</small>`);
+
+  function distributionHtml(d) {
+    const max = Math.max(1, ...d.buckets.map((b) => b.count));
+    return `
+      <div class="fb-qcard">
+        <h4><span>${esc(d.label)}</span>${d.average !== null ? `<span class="avg">${d.average} avg · ${d.answered}</span>` : `<span class="avg">${d.answered} answer${d.answered === 1 ? '' : 's'}</span>`}</h4>
+        ${d.answered ? `<div class="fb-dist">${d.buckets.map((b) => `
+          <div class="fb-bar"><span class="lbl" title="${esc(b.label)}">${esc(b.label)}</span><span class="track"><span class="fill" data-w="${Math.round((b.count / max) * 100)}"></span></span><span class="cnt">${b.count}</span></div>`).join('')}</div>`
+          : '<p class="muted tiny">No answers yet.</p>'}
+      </div>`;
+  }
+
+  function groupTable(rows, { kindColumn = false } = {}) {
+    if (!rows.length) return '<p class="muted small">No check-ins yet.</p>';
+    return `<div class="table-wrap"><table class="plain">
+      <thead><tr><th>${kindColumn ? 'Game' : 'Version'}</th><th class="num">Asked</th><th class="num">Fun</th><th class="num">Knew what to do</th><th class="num">Too long</th><th class="num">Had a problem</th><th class="num">Again tonight</th></tr></thead>
+      <tbody>${rows.map((g) => `<tr>
+        <td><strong>${esc(g.label)}</strong>${kindColumn ? ` <span class="chip ${esc(g.kind)}">${esc(g.kind)}</span>` : ''}</td>
+        <td class="num">${g.count}</td><td class="num">${g.fun ?? '–'}</td><td class="num">${g.clear ?? '–'}</td>
+        <td class="num">${pct(g.tooLong)}</td><td class="num">${pct(g.problems)}</td><td class="num">${pct(g.again)}</td></tr>`).join('')}</tbody>
+    </table></div>`;
+  }
+
+  function quotesHtml(groups, withGame) {
+    if (!groups.length) return '<p class="muted small">Nothing written yet.</p>';
+    return groups.map((g) => `
+      <div class="fb-qcard"><h4><span>${esc(g.label)}</span><span class="avg">${g.items.length}</span></h4>
+        <ul class="fb-quotes">${g.items.map((it) => `<li>${esc(it.text)}<span class="by">${esc(it.username)}${withGame && it.game ? ` · ${esc(it.game)} (${esc(it.kind)})` : ''}</span></li>`).join('')}</ul>
+      </div>`).join('');
+  }
+
+  adminViews.feedback = async ($el, matchId) => {
+    if (matchId) {
+      await checkinPanel($el, matchId, { backHref: '#/admin/matches', onDone: () => { location.hash = '#/admin/matches'; } });
+      return;
+    }
+    const { summary: s, open, questions } = await api('GET', '/admin/feedback');
+    const byId = Object.fromEntries(s.questionnaire.map((d) => [d.id, d]));
+    const sectionBlocks = questions.sections.map((sec, i) => {
+      const dists = sec.questions.map((q) => byId[q.id]).filter(Boolean);
+      const answered = Math.max(0, ...dists.map((d) => d.answered));
+      return `<details class="fb-section" ${i === 0 ? 'open' : ''}><summary><span>${esc(sec.title)}</span><span class="muted small">${answered} answer${answered === 1 ? '' : 's'}</span></summary>${dists.map(distributionHtml).join('')}</details>`;
+    }).join('');
+    const h = s.headline;
+    const stat = (label, value, icon = '') => `<div class="stat fb-stat">${icon ? `<div class="icon">${icon}</div>` : ''}<div class="label">${label}</div><div class="value">${value}</div></div>`;
+    fill($el, `
+      <div class="stats fb-stats">
+        ${stat('Check-ins', s.counts.checkins, ICON.list)}
+        ${stat('Fun (table)', avg(h.fun))}
+        ${stat('Knew what to do', avg(h.clear))}
+        ${stat('Again tonight', pct(h.againTonight))}
+        ${stat('Had a problem', pct(h.problems))}
+        ${stat('Questionnaires', s.counts.responses, ICON.star)}
+        ${stat('Recommend (NPS)', h.nps === null ? '–' : h.nps)}
+        ${stat('Would play again', pct(h.playAgain))}
+      </div>
+      <div class="card">
+        <div class="card-title"><h2>Table versus phone</h2><span class="muted small">from the quick check-ins${s.counts.checkinsVoided ? ` · ${s.counts.checkinsVoided} on voided matches excluded` : ''}</span></div>
+        ${groupTable(s.byKind)}
+        <div class="spacer-18"></div>
+        <h3>By game</h3>
+        ${groupTable(s.byGame, { kindColumn: true })}
+      </div>
+      <div class="grid-2">
+        <div class="stack">
+          <section class="card"><h2>Quick check-in answers</h2>${s.quick.map(distributionHtml).join('')}</section>
+          <section class="card"><h2>Questionnaire answers</h2>
+            ${s.counts.responses ? sectionBlocks : '<p class="muted small">No questionnaires yet. Open feedback below and ask players to tap "Give feedback" on their phone.</p>'}
+          </section>
+        </div>
+        <aside class="stack">
+          <div class="card">
+            <div class="card-title"><h2>Player questionnaire</h2>${open ? '<span class="chip good">Open</span>' : '<span class="chip">Closed</span>'}</div>
+            <p class="small">${open ? 'Players see a "Give feedback" button on the leaderboard and can fill in the longer questionnaire on their phone.' : 'Open it at the end of the evening so players can fill in the longer questionnaire on their phone.'}</p>
+            <button type="button" class="${open ? 'danger' : ''}" data-toggle-fb="${!open}">${open ? 'Close feedback' : 'Open feedback'}</button>
+          </div>
+          <div class="card">
+            <h2>What people said</h2>
+            <h3 class="small muted">At the table</h3>
+            ${quotesHtml(s.quickText, true)}
+            <div class="spacer-18"></div>
+            <h3 class="small muted">In the questionnaire</h3>
+            ${quotesHtml(s.questionnaireText, false)}
+          </div>
+          <div class="card">
+            <h2>Export</h2>
+            <p class="small muted">One row per player per match, and one row per questionnaire.</p>
+            <div class="row"><a class="btn secondary small" href="/api/admin/feedback/checkins.csv">Check-ins CSV</a><a class="btn secondary small" href="/api/admin/feedback/responses.csv">Questionnaires CSV</a></div>
+          </div>
+          <div class="card">
+            <h2>Next test evening</h2>
+            <p class="small muted">Download the exports first. This deletes every check-in and questionnaire.</p>
+            <button type="button" class="danger small" data-reset-fb>Reset all feedback</button>
+          </div>
+        </aside>
+      </div>`);
+    $el.querySelector('[data-toggle-fb]').addEventListener('click', async (e) => {
+      try {
+        await api('PATCH', '/admin/settings', { feedbackOpen: e.currentTarget.dataset.toggleFb === 'true' });
+        await refreshMeta();
+        toast('Saved.');
+        adminViews.feedback($el);
+      } catch (err) { toast(err.message, 'error'); }
+    });
+    $el.querySelector('[data-reset-fb]').addEventListener('click', async () => {
+      if (!confirm('Delete ALL feedback (check-ins and questionnaires)? Export first if you want to keep it.')) return;
+      try {
+        const { deleted } = await api('DELETE', '/admin/feedback');
+        toast(`Deleted ${deleted.checkins} check-ins and ${deleted.responses} questionnaires.`);
+        adminViews.feedback($el);
       } catch (err) { toast(err.message, 'error'); }
     });
   };
@@ -1283,6 +1620,7 @@
     'match.create': 'recorded match', 'match.update': 'edited match', 'match.void': 'voided match', 'match.restore': 'restored match',
     'adjustment.create': 'adjusted points', 'adjustment.void': 'undid adjustment', 'adjustment.restore': 'restored adjustment',
     'settings.update': 'changed settings',
+    'feedback.checkin': 'asked the table', 'feedback.submit': 'sent feedback', 'feedback.reset': 'reset feedback',
   };
 
   function auditDetails(e) {
@@ -1296,7 +1634,14 @@
       case 'adjustment.void': case 'adjustment.restore': return `${d.username} ${signed(d.points)}`;
       case 'user.register': case 'user.create': return d.username || '';
       case 'game.create': return `${d.name} (${d.kind})`;
-      case 'settings.update': return `registration ${d.registrationOpen ? 'opened' : 'closed'}`;
+      case 'settings.update': return [
+        d.registrationOpen !== undefined ? `registration ${d.registrationOpen ? 'opened' : 'closed'}` : '',
+        d.feedbackOpen !== undefined ? `feedback ${d.feedbackOpen ? 'opened' : 'closed'}` : '',
+        d.eventName !== undefined ? `event name "${d.eventName}"` : '',
+      ].filter(Boolean).join(', ');
+      case 'feedback.checkin': return `#${d.matchId} ${d.game || ''}: ${d.players} player${d.players === 1 ? '' : 's'}`;
+      case 'feedback.submit': return d.updated ? 'updated their answers' : '';
+      case 'feedback.reset': return `${d.checkins} check-ins, ${d.responses} questionnaires`;
       default: return JSON.stringify(d);
     }
   }
@@ -1331,6 +1676,13 @@
               ${settings.registrationOpen ? 'Anyone with the link can sign up.' : 'Only admins can create accounts.'}</p>
             <button class="${settings.registrationOpen ? 'danger' : ''}" data-toggle-reg="${!settings.registrationOpen}">
               ${settings.registrationOpen ? 'Close registration' : 'Open registration'}</button>
+          </div>
+          <div class="card">
+            <h2>Player feedback</h2>
+            <p class="small">The questionnaire is <strong>${settings.feedbackOpen ? 'open' : 'closed'}</strong>.
+              ${settings.feedbackOpen ? 'Players see a "Give feedback" button.' : 'Open it at the end of the evening.'} Results are under <a href="#/admin/feedback">Feedback</a>.</p>
+            <button class="${settings.feedbackOpen ? 'danger' : ''}" data-toggle-fb="${!settings.feedbackOpen}">
+              ${settings.feedbackOpen ? 'Close feedback' : 'Open feedback'}</button>
           </div>
           <div class="card">
             <h2>Share</h2>
@@ -1380,6 +1732,14 @@ Authorization: Bearer &lt;GAME_API_KEY&gt;
         adminViews.settings($el);
       } catch (err) { toast(err.message, 'error'); }
     });
+    $el.querySelector('[data-toggle-fb]').addEventListener('click', async (e) => {
+      try {
+        await api('PATCH', '/admin/settings', { feedbackOpen: e.currentTarget.dataset.toggleFb === 'true' });
+        await refreshMeta();
+        toast('Saved.');
+        adminViews.settings($el);
+      } catch (err) { toast(err.message, 'error'); }
+    });
   };
 
   // --------------------------------------------------------------- router
@@ -1399,6 +1759,7 @@ Authorization: Bearer &lt;GAME_API_KEY&gt;
         case 'login': await views.login(); break;
         case 'register': await views.register(); break;
         case 'account': await views.account(); break;
+        case 'feedback': await views.feedback(); break;
         case 'player': await views.player(parts[1]); break;
         case 'admin': await views.admin(parts[1], parts[2]); break;
         default: render('<div class="card empty-state"><div class="big">🧭</div><h3>Page not found</h3><a class="btn" href="#/">Back to the leaderboard</a></div>');

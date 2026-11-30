@@ -100,6 +100,33 @@ const MIGRATIONS = [
     reset_at TIMESTAMPTZ NOT NULL
   );
   `,
+  `
+  -- Feedback. Quick check-ins are asked by an organiser at the table while a
+  -- match is recorded (one row per real player per match). Responses are the
+  -- longer end-of-night questionnaire, one per player. Answers are keyed by
+  -- question id from docs/feedback/questions.json.
+  CREATE TABLE match_feedback (
+    id         INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    match_id   INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    answers    JSONB NOT NULL DEFAULT '{}'::jsonb,
+    asked_by   INTEGER REFERENCES users(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (match_id, user_id)
+  );
+  CREATE INDEX match_feedback_user ON match_feedback(user_id);
+
+  CREATE TABLE feedback_responses (
+    id         INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id    INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    answers    JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+
+  INSERT INTO settings (key, value) VALUES ('feedback_open', 'false');
+  `,
 ];
 
 // --------------------------------------------------------------- executors

@@ -51,6 +51,7 @@ function make(x) {
     return {
       registrationOpen: s.registration_open !== 'false',
       eventName: s.event_name || 'Game Night',
+      feedbackOpen: s.feedback_open === 'true',
     };
   }
 
@@ -62,11 +63,15 @@ function make(x) {
     );
   }
 
-  async function updateSettings(actorId, { registrationOpen, eventName }) {
+  async function updateSettings(actorId, { registrationOpen, eventName, feedbackOpen }) {
     const changes = {};
     if (typeof registrationOpen === 'boolean') {
       await setSetting('registration_open', String(registrationOpen));
       changes.registrationOpen = registrationOpen;
+    }
+    if (typeof feedbackOpen === 'boolean') {
+      await setSetting('feedback_open', String(feedbackOpen));
+      changes.feedbackOpen = feedbackOpen;
     }
     if (typeof eventName === 'string') {
       await setSetting('event_name', eventName);
@@ -334,7 +339,8 @@ function make(x) {
   }
 
   const MATCH_SELECT = `
-    SELECT m.*, g.name AS game_name, g.kind AS game_kind, c.username AS created_by_name
+    SELECT m.*, g.name AS game_name, g.kind AS game_kind, c.username AS created_by_name,
+           (SELECT COUNT(*) FROM match_feedback f WHERE f.match_id = m.id)::int AS feedback_count
       FROM matches m
       JOIN games g ON g.id = m.game_id
       LEFT JOIN users c ON c.id = m.created_by`;
@@ -370,6 +376,7 @@ function make(x) {
       updatedAt: iso(r.updated_at),
       voided: !!r.voided_at,
       voidReason: r.void_reason,
+      feedbackCount: r.feedback_count ?? 0,
       seats: byMatch.get(r.id),
     }));
   }
@@ -599,6 +606,105 @@ function make(x) {
     };
   }
 
+  // ------------------------------------------------------------- feedback
+  const parseJson = (v) => (typeof v === 'string' ? JSON.parse(v) : v || {});
+
+  /** Quick check-in answers for one match, keyed by the players in it. */
+  async function getMatchFeedback(matchId) {
+    const rows = await x.query(
+      `SELECT f.user_id, f.answers, f.updated_at, u.username, a.username AS asked_by
+         FROM match_feedback f
+         JOIN users u ON u.id = f.user_id
+         LEFT JOIN users a ON a.id = f.asked_by
+        WHERE f.match_id = $1 ORDER BY f.user_id`,
+      [matchId]
+    );
+    return rows.map((r) => ({ userId: r.user_id, username: r.username, answers: parseJson(r.answers), askedBy: r.asked_by, updatedAt: iso(r.updated_at) }));
+  }
+
+  /**
+   * Upsert check-in answers for several players of one match. `players` is
+   * [{ userId, answers }] with answers already validated. Players must hold a
+   * real seat in the match. An empty answers object removes that row.
+   */
+  function saveMatchFeedback(actorId, matchId, players) {
+    return tx(async (s) => {
+      const match = await s.getMatch(matchId);
+      if (!match) throw new NotFoundError('Match not found.');
+      const seated = new Set(match.seats.filter((st) => !st.isBot).map((st) => st.userId));
+      const saved = [];
+      for (const p of players) {
+        if (!seated.has(p.userId)) throw new ValidationError(`Player #${p.userId} did not play in this match.`);
+        if (Object.keys(p.answers).length === 0) {
+          await s._x.query('DELETE FROM match_feedback WHERE match_id = $1 AND user_id = $2', [matchId, p.userId]);
+          continue;
+        }
+        await s._x.query(
+          `INSERT INTO match_feedback (match_id, user_id, answers, asked_by)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (match_id, user_id) DO UPDATE
+             SET answers = excluded.answers, asked_by = excluded.asked_by, updated_at = now()`,
+          [matchId, p.userId, JSON.stringify(p.answers), actorId ?? null]
+        );
+        saved.push(p.userId);
+      }
+      await s.audit(actorId, 'feedback.checkin', { matchId, game: match.game.name, players: saved.length, skipped: players.length - saved.length });
+      return s.getMatchFeedback(matchId);
+    });
+  }
+
+  /** Every check-in row with its match context, newest first. */
+  async function listMatchFeedback() {
+    const rows = await x.query(
+      `SELECT f.match_id, f.user_id, f.answers, f.updated_at, u.username,
+              m.played_at, m.voided_at, g.name AS game_name, g.kind AS game_kind, s.place
+         FROM match_feedback f
+         JOIN matches m ON m.id = f.match_id
+         JOIN games g ON g.id = m.game_id
+         JOIN users u ON u.id = f.user_id
+         LEFT JOIN match_seats s ON s.match_id = f.match_id AND s.user_id = f.user_id
+        ORDER BY m.played_at DESC, f.match_id DESC, s.place NULLS LAST`
+    );
+    return rows.map((r) => ({
+      matchId: r.match_id, userId: r.user_id, username: r.username, playedAt: iso(r.played_at),
+      voided: !!r.voided_at, game: r.game_name, kind: r.game_kind, place: r.place, answers: parseJson(r.answers), updatedAt: iso(r.updated_at),
+    }));
+  }
+
+  async function getFeedbackResponse(userId) {
+    const r = await x.one('SELECT answers, created_at, updated_at FROM feedback_responses WHERE user_id = $1', [userId]);
+    return r ? { answers: parseJson(r.answers), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at) } : null;
+  }
+
+  async function saveFeedbackResponse(userId, answers) {
+    const r = await x.one(
+      `INSERT INTO feedback_responses (user_id, answers) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET answers = excluded.answers, updated_at = now()
+       RETURNING (xmax = 0) AS inserted`,
+      [userId, JSON.stringify(answers)]
+    );
+    await audit(userId, 'feedback.submit', { updated: !r.inserted });
+    return { ...(await getFeedbackResponse(userId)), updated: !r.inserted };
+  }
+
+  async function listFeedbackResponses() {
+    const rows = await x.query(
+      `SELECT r.user_id, r.answers, r.created_at, r.updated_at, u.username
+         FROM feedback_responses r JOIN users u ON u.id = r.user_id
+        ORDER BY r.updated_at DESC`
+    );
+    return rows.map((r) => ({ userId: r.user_id, username: r.username, answers: parseJson(r.answers), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at) }));
+  }
+
+  async function resetFeedback(actorId) {
+    const a = await x.one('SELECT COUNT(*)::int AS n FROM match_feedback');
+    const b = await x.one('SELECT COUNT(*)::int AS n FROM feedback_responses');
+    await x.query('DELETE FROM match_feedback');
+    await x.query('DELETE FROM feedback_responses');
+    await audit(actorId, 'feedback.reset', { checkins: a.n, responses: b.n });
+    return { checkins: a.n, responses: b.n };
+  }
+
   return {
     _x: x, _requireGame: requireGame, _resolveSeats: resolveSeats, _writeSeats: writeSeats,
     audit, listAudit,
@@ -610,6 +716,8 @@ function make(x) {
     createMatch, updateMatch, setMatchVoided, getMatch, listMatches,
     createAdjustment, setAdjustmentVoided, listAdjustments,
     leaderboard, leaderboardDetailed, perGameStats, stats, playerProfile,
+    getMatchFeedback, saveMatchFeedback, listMatchFeedback,
+    getFeedbackResponse, saveFeedbackResponse, listFeedbackResponses, resetFeedback,
   };
 }
 

@@ -32,8 +32,10 @@ env var on Vercel, redeploy for it to apply.
 
 - `api/index.js` Vercel serverless entry; `server.js` local entry; `vercel.json` routing + security headers
 - `src/` Express app: `bootstrap.js`, `config.js` (rules), `scoring.js`, `db.js`, `store.js` (all SQL), `auth.js`, `routes/`
+- `src/feedback-questions.js` loads and validates `docs/feedback/questions.json`; `src/feedback-summary.js` aggregates results (pure functions)
 - `public/` vanilla JS single-page app, no build step
 - `docs/GAME_API.md` how online games post results; `examples/nextjs-game-night.ts` drop-in connector
+- `docs/feedback/` the feedback question set (JSON is the single source of truth for the app and the printable PDF)
 - `test/` runs against PGlite, or a real Postgres via `TEST_DATABASE_URL`
 
 ## Rules the code enforces (do not loosen without the organisers)

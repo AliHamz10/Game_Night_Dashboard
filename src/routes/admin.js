@@ -4,6 +4,8 @@ const express = require('express');
 const { hashPassword, validatePassword, validateUsername } = require('../auth');
 const { ValidationError } = require('../scoring');
 const { parseId, optionalText, requiredText, optionalDate, optionalBool } = require('./util');
+const { QUICK, SECTIONS, SECTION_QUESTIONS, validateAnswers } = require('../feedback-questions');
+const { summarize } = require('../feedback-summary');
 
 function parseKind(kind, { required }) {
   if (kind === undefined && !required) return undefined;
@@ -114,6 +116,62 @@ module.exports = function adminRoutes({ store }) {
     res.json({ match: await store.setMatchVoided(actor(req), parseId(req.params.id), false) });
   });
 
+  // ------------------------------------------------------------ feedback
+  // Quick check-in: asked at the table while a match is recorded.
+  r.get('/matches/:id/feedback', async (req, res) => {
+    const id = parseId(req.params.id);
+    const match = await store.getMatch(id);
+    if (!match) return res.status(404).json({ error: 'Match not found.' });
+    res.json({ match, feedback: await store.getMatchFeedback(id), questions: QUICK });
+  });
+
+  r.put('/matches/:id/feedback', async (req, res) => {
+    const players = req.body?.players;
+    if (!Array.isArray(players) || players.length === 0) throw new ValidationError('Send at least one player.');
+    if (players.length > 8) throw new ValidationError('Too many players.');
+    const seen = new Set();
+    const clean = players.map((p) => {
+      const userId = parseId(p?.userId);
+      if (seen.has(userId)) throw new ValidationError('A player is listed twice.');
+      seen.add(userId);
+      return { userId, answers: validateAnswers(QUICK, p?.answers) };
+    });
+    res.json({ feedback: await store.saveMatchFeedback(actor(req), parseId(req.params.id), clean) });
+  });
+
+  r.get('/feedback', async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const [checkins, responses, settings] = await Promise.all([store.listMatchFeedback(), store.listFeedbackResponses(), store.getSettings()]);
+    res.json({ summary: summarize(checkins, responses), open: settings.feedbackOpen, questions: { quick: QUICK, sections: SECTIONS } });
+  });
+
+  r.delete('/feedback', async (req, res) => {
+    res.json({ deleted: await store.resetFeedback(actor(req)) });
+  });
+
+  r.get('/feedback/checkins.csv', async (_req, res) => {
+    const header = ['Match', 'Played at', 'Game', 'Version', 'Voided', 'Player', 'Place', ...QUICK.map((q) => q.label), 'Updated at'];
+    const lines = [header.map(csvCell).join(',')];
+    for (const row of await store.listMatchFeedback()) {
+      lines.push([row.matchId, row.playedAt, row.game, row.kind, row.voided ? 'yes' : 'no', row.username, row.place ?? '',
+        ...QUICK.map((q) => row.answers[q.id] ?? ''), row.updatedAt].map(csvCell).join(','));
+    }
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', 'attachment; filename="feedback-checkins.csv"');
+    res.send(lines.join('\n') + '\n');
+  });
+
+  r.get('/feedback/responses.csv', async (_req, res) => {
+    const header = ['Player', 'Submitted at', 'Updated at', ...SECTION_QUESTIONS.map((q) => q.label)];
+    const lines = [header.map(csvCell).join(',')];
+    for (const row of await store.listFeedbackResponses()) {
+      lines.push([row.username, row.createdAt, row.updatedAt, ...SECTION_QUESTIONS.map((q) => row.answers[q.id] ?? '')].map(csvCell).join(','));
+    }
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', 'attachment; filename="feedback-responses.csv"');
+    res.send(lines.join('\n') + '\n');
+  });
+
   // --------------------------------------------------------- adjustments
   r.get('/adjustments', async (_req, res) => res.json({ adjustments: await store.listAdjustments() }));
 
@@ -146,6 +204,7 @@ module.exports = function adminRoutes({ store }) {
     res.json({
       settings: await store.updateSettings(actor(req), {
         registrationOpen: optionalBool(body.registrationOpen),
+        feedbackOpen: optionalBool(body.feedbackOpen),
         eventName: body.eventName !== undefined ? requiredText(body.eventName, { max: 60, field: 'Event name' }) : undefined,
       }),
     });
