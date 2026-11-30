@@ -1,0 +1,487 @@
+{
+  "title": "Game Night feedback",
+  "intro": "Thanks for playing tonight. This takes about 6 minutes. Answer only the sections for the versions you played. Be blunt: we are testing the game, not you.",
+  "scale5": [
+    "Strongly disagree",
+    "Disagree",
+    "Neutral",
+    "Agree",
+    "Strongly agree"
+  ],
+  "sections": [
+    {
+      "id": "about",
+      "title": "About you",
+      "questions": [
+        {
+          "id": "name",
+          "type": "text",
+          "label": "Your leaderboard name (optional)",
+          "short": true
+        },
+        {
+          "id": "played",
+          "type": "single",
+          "label": "Which versions did you play tonight?",
+          "options": [
+            "Physical (table) only",
+            "Digital (phone) only",
+            "Both"
+          ]
+        },
+        {
+          "id": "matches_physical",
+          "type": "single",
+          "label": "Physical matches played",
+          "options": [
+            "0",
+            "1",
+            "2",
+            "3 or more"
+          ],
+          "inline": true
+        },
+        {
+          "id": "matches_digital",
+          "type": "single",
+          "label": "Digital matches played",
+          "options": [
+            "0",
+            "1",
+            "2",
+            "3 or more"
+          ],
+          "inline": true
+        },
+        {
+          "id": "gamer",
+          "type": "single",
+          "label": "How often do you play board or video games?",
+          "options": [
+            "Rarely",
+            "A few times a month",
+            "Weekly",
+            "Most days"
+          ]
+        },
+        {
+          "id": "played_before",
+          "type": "single",
+          "label": "Had you played this game before tonight?",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "inline": true
+        }
+      ]
+    },
+    {
+      "id": "overall",
+      "title": "Overall",
+      "questions": [
+        {
+          "id": "fun",
+          "type": "rating",
+          "label": "How much fun was it?",
+          "low": "Not fun",
+          "high": "Great fun"
+        },
+        {
+          "id": "nps",
+          "type": "nps",
+          "label": "How likely are you to recommend this game to a friend? (0 = not at all, 10 = definitely)"
+        },
+        {
+          "id": "again",
+          "type": "single",
+          "label": "Would you play it again?",
+          "options": [
+            "Definitely",
+            "Probably",
+            "Not sure",
+            "No"
+          ]
+        },
+        {
+          "id": "about_game",
+          "type": "text",
+          "label": "In one sentence, what is this game about?"
+        },
+        {
+          "id": "best_moment",
+          "type": "text",
+          "label": "Best moment of the evening"
+        }
+      ]
+    },
+    {
+      "id": "rules",
+      "title": "Learning the rules",
+      "questions": [
+        {
+          "id": "rules_clear",
+          "type": "likert",
+          "label": "The rules were easy to understand"
+        },
+        {
+          "id": "rules_time",
+          "type": "single",
+          "label": "When did you feel you knew what you were doing?",
+          "options": [
+            "First round",
+            "Second round",
+            "Third round or later",
+            "Never fully"
+          ]
+        },
+        {
+          "id": "rules_how",
+          "type": "single",
+          "label": "How did you learn the rules?",
+          "options": [
+            "Someone explained them",
+            "The printed materials were enough",
+            "The app taught me as I played",
+            "I am still unsure"
+          ]
+        },
+        {
+          "id": "rules_confusing",
+          "type": "text",
+          "label": "Which rule was most confusing, and why?"
+        }
+      ]
+    },
+    {
+      "id": "physical",
+      "title": "Physical version",
+      "showIf": {
+        "played": [
+          "Physical (table) only",
+          "Both"
+        ]
+      },
+      "note": "Skip if you only played on your phone.",
+      "questions": [
+        {
+          "id": "phys_setup",
+          "type": "likert",
+          "label": "Setting up the table was quick"
+        },
+        {
+          "id": "phys_components",
+          "type": "likert",
+          "label": "The pieces, cards and board were clear and easy to read"
+        },
+        {
+          "id": "phys_tracking",
+          "type": "likert",
+          "label": "Keeping score and tracking the game state by hand was easy"
+        },
+        {
+          "id": "phys_social",
+          "type": "likert",
+          "label": "Table talk and face-to-face play made it more fun"
+        },
+        {
+          "id": "phys_length",
+          "type": "single",
+          "label": "A physical match took",
+          "options": [
+            "Too little time",
+            "About the right time",
+            "Too long"
+          ],
+          "inline": true
+        },
+        {
+          "id": "phys_fiddly",
+          "type": "text",
+          "label": "What was fiddly, slow, or easy to get wrong at the table?"
+        }
+      ]
+    },
+    {
+      "id": "digital",
+      "title": "Digital version",
+      "showIf": {
+        "played": [
+          "Digital (phone) only",
+          "Both"
+        ]
+      },
+      "note": "Skip if you only played at the table.",
+      "questions": [
+        {
+          "id": "dig_join",
+          "type": "likert",
+          "label": "Joining a room on my phone was easy"
+        },
+        {
+          "id": "dig_readable",
+          "type": "likert",
+          "label": "The screens were clear and readable on my phone"
+        },
+        {
+          "id": "dig_speed",
+          "type": "likert",
+          "label": "The app felt fast, with no lag or waiting"
+        },
+        {
+          "id": "dig_turn",
+          "type": "likert",
+          "label": "I always knew whose turn it was and what to do next"
+        },
+        {
+          "id": "dig_bugs",
+          "type": "single",
+          "label": "Did you hit a bug, crash or stuck screen?",
+          "options": [
+            "No",
+            "Once",
+            "Several times"
+          ],
+          "inline": true
+        },
+        {
+          "id": "dig_bugs_text",
+          "type": "text",
+          "label": "If yes, what happened and what were you doing just before?"
+        },
+        {
+          "id": "dig_leaderboard",
+          "type": "single",
+          "label": "After the match, did your result appear on the leaderboard by itself?",
+          "options": [
+            "Yes, right away",
+            "Yes, after a delay",
+            "No",
+            "I did not check"
+          ]
+        },
+        {
+          "id": "dig_improve",
+          "type": "text",
+          "label": "What would make the digital version better?"
+        }
+      ]
+    },
+    {
+      "id": "compare",
+      "title": "Table versus phone",
+      "showIf": {
+        "played": [
+          "Both"
+        ]
+      },
+      "note": "Only if you played both.",
+      "questions": [
+        {
+          "id": "prefer",
+          "type": "single",
+          "label": "Which did you prefer?",
+          "options": [
+            "Physical",
+            "Digital",
+            "No preference"
+          ],
+          "inline": true
+        },
+        {
+          "id": "prefer_why",
+          "type": "text",
+          "label": "Why?"
+        },
+        {
+          "id": "dig_lost",
+          "type": "text",
+          "label": "What did the digital version lose from the table version?"
+        },
+        {
+          "id": "dig_gained",
+          "type": "text",
+          "label": "What did the digital version add that the table could not?"
+        }
+      ]
+    },
+    {
+      "id": "design",
+      "title": "Game design",
+      "questions": [
+        {
+          "id": "luck",
+          "type": "single",
+          "label": "Who wins is decided by",
+          "options": [
+            "Mostly luck",
+            "A mix",
+            "Mostly skill"
+          ],
+          "inline": true
+        },
+        {
+          "id": "decisions",
+          "type": "likert",
+          "label": "My decisions felt meaningful"
+        },
+        {
+          "id": "balance",
+          "type": "likert",
+          "label": "The game felt balanced: no single strategy always won"
+        },
+        {
+          "id": "catchup",
+          "type": "single",
+          "label": "Was there a point where you felt you could no longer catch up?",
+          "options": [
+            "No",
+            "Yes, early",
+            "Yes, mid-game",
+            "Yes, near the end"
+          ]
+        },
+        {
+          "id": "players",
+          "type": "single",
+          "label": "The ideal number of players is",
+          "options": [
+            "2",
+            "3",
+            "4",
+            "More than 4"
+          ],
+          "inline": true
+        },
+        {
+          "id": "length",
+          "type": "single",
+          "label": "Overall, a match is",
+          "options": [
+            "Too short",
+            "About right",
+            "Too long"
+          ],
+          "inline": true
+        },
+        {
+          "id": "theme",
+          "type": "likert",
+          "label": "The theme came through in how the game plays"
+        },
+        {
+          "id": "learned",
+          "type": "likert",
+          "label": "I learned something new about the topic"
+        }
+      ]
+    },
+    {
+      "id": "event",
+      "title": "The game night itself",
+      "questions": [
+        {
+          "id": "register",
+          "type": "likert",
+          "label": "Registering on the leaderboard was easy"
+        },
+        {
+          "id": "tv",
+          "type": "likert",
+          "label": "The leaderboard and TV screen made the evening more exciting"
+        },
+        {
+          "id": "scoring_fair",
+          "type": "likert",
+          "label": "The scoring (2 points for 1st, 1 for 2nd, empty seats count as bots) felt fair"
+        },
+        {
+          "id": "event_text",
+          "type": "text",
+          "label": "Anything about how the evening was organised?"
+        }
+      ]
+    },
+    {
+      "id": "last",
+      "title": "Last words",
+      "questions": [
+        {
+          "id": "change_one",
+          "type": "text",
+          "label": "One thing to change before the next game night"
+        },
+        {
+          "id": "keep_one",
+          "type": "text",
+          "label": "One thing to keep exactly as it is"
+        },
+        {
+          "id": "other",
+          "type": "text",
+          "label": "Anything else?"
+        }
+      ]
+    }
+  ],
+  "quick": {
+    "title": "Quick check-in (asked by the organiser while recording a match)",
+    "intro": "Ask each real player at the table right after the match, while entering the scores. Under a minute per player. Bots are skipped.",
+    "questions": [
+      {
+        "id": "q_fun",
+        "type": "rating",
+        "label": "How fun was that match, 1 to 5?",
+        "low": "Not fun",
+        "high": "Great"
+      },
+      {
+        "id": "q_clear",
+        "type": "rating",
+        "label": "Knew what you were doing, 1 to 5?",
+        "low": "Lost",
+        "high": "Totally"
+      },
+      {
+        "id": "q_length",
+        "type": "single",
+        "label": "Was the match",
+        "options": [
+          "Too short",
+          "About right",
+          "Too long"
+        ],
+        "inline": true
+      },
+      {
+        "id": "q_issue",
+        "type": "single",
+        "label": "Any problem during the match?",
+        "options": [
+          "None",
+          "A confusing rule",
+          "Bug or glitch (digital)",
+          "Fiddly to track (physical)",
+          "Something else"
+        ]
+      },
+      {
+        "id": "q_again",
+        "type": "single",
+        "label": "Play it again tonight?",
+        "options": [
+          "Yes",
+          "Maybe",
+          "No"
+        ],
+        "inline": true
+      },
+      {
+        "id": "q_change",
+        "type": "text",
+        "label": "One thing you would change?",
+        "short": true
+      }
+    ]
+  }
+}
