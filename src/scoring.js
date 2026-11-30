@@ -1,6 +1,6 @@
 'use strict';
 
-const { SEATS_PER_MATCH, POINTS_BY_PLACE, MIN_HUMANS_PHYSICAL } = require('./config');
+const { SEATS_PER_MATCH, POINTS_BY_PLACE, MIN_HUMANS_PHYSICAL, MIN_HUMANS_DIGITAL } = require('./config');
 
 class ValidationError extends Error {
   constructor(message) {
@@ -33,6 +33,7 @@ function pointsForPlace(place) {
  *  - bots never receive points
  *  - physical games (kind = 'physical'): at least MIN_HUMANS_PHYSICAL real
  *    players, and empty seats only in the last places
+ *  - digital games: at least MIN_HUMANS_DIGITAL real players (bots anywhere)
  */
 function normalizeSeats(rawSeats, { fillWithBots = false, kind = 'digital' } = {}) {
   if (!Array.isArray(rawSeats) || rawSeats.length === 0) {
@@ -93,6 +94,10 @@ function normalizeSeats(rawSeats, { fillWithBots = false, kind = 'digital' } = {
     if (seats.some((s) => s.isBot && s.place < lastHuman)) {
       throw new ValidationError('In a physical game, the empty seats must be the last places.');
     }
+  } else if (usedUsers.size < MIN_HUMANS_DIGITAL) {
+    throw new ValidationError(
+      `Online games need at least ${MIN_HUMANS_DIGITAL} real players to count (this one has ${usedUsers.size}).`
+    );
   }
 
   return seats

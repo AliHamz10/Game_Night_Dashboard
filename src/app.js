@@ -4,7 +4,7 @@ const path = require('node:path');
 const express = require('express');
 const { createStore } = require('./store');
 const { createAuth } = require('./auth');
-const { SEATS_PER_MATCH, POINTS_BY_PLACE, MIN_HUMANS_PHYSICAL } = require('./config');
+const { SEATS_PER_MATCH, POINTS_BY_PLACE, MIN_HUMANS_PHYSICAL, MIN_HUMANS_DIGITAL } = require('./config');
 const publicRoutes = require('./routes/public');
 const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
@@ -14,7 +14,7 @@ const feedbackRoutes = require('./routes/feedback');
 function createApp({ db, config }) {
   const store = createStore(db);
   const auth = createAuth({ store, config });
-  const ctx = { store, auth, config, rules: { seatsPerMatch: SEATS_PER_MATCH, pointsByPlace: POINTS_BY_PLACE, minHumansPhysical: MIN_HUMANS_PHYSICAL } };
+  const ctx = { store, auth, config, rules: { seatsPerMatch: SEATS_PER_MATCH, pointsByPlace: POINTS_BY_PLACE, minHumansPhysical: MIN_HUMANS_PHYSICAL, minHumansDigital: MIN_HUMANS_DIGITAL } };
 
   const app = express();
   app.disable('x-powered-by');
