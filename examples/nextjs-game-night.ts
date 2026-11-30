@@ -30,7 +30,7 @@ const LEADERBOARD_SEATS = 4;
  * Sends one finished match to the leaderboard.
  *
  * @param game     Name of the game exactly as an admin added it under
- *                 Admin → Games (type: Digital), e.g. "Decarbonaize".
+ *                 Admin → Games (type: Digital), e.g. "Carbon Dioxide Farm".
  * @param matchId  Stable, unique id for this match (e.g. your room id + round).
  *                 Retrying with the same id never counts twice.
  * @param players  Everyone who finished, with their rank.
@@ -97,7 +97,7 @@ export async function listGameNightPlayers(): Promise<string[]> {
  *   export async function POST(_req: Request, { params }: { params: { roomId: string } }) {
  *     const room = await loadRoom(params.roomId);            // your own code
  *     const result = await reportMatchToGameNight(
- *       'Decarbonaize',
+ *       'Carbon Dioxide Farm',
  *       `${room.id}-round-${room.round}`,
  *       room.players.map((p) => ({ leaderboardName: p.name, rank: p.finalRank })),
  *     );
