@@ -2,7 +2,7 @@
 
 const express = require('express');
 const { ValidationError } = require('../scoring');
-const { SECTION_QUESTIONS, validateAnswers, pruneHidden, forClient } = require('../feedback-questions');
+const { SECTION_QUESTIONS, PREGAME, validateAnswers, pruneHidden, forClient } = require('../feedback-questions');
 
 /**
  * Player-facing feedback: the end-of-night questionnaire. Mounted at
@@ -20,6 +20,20 @@ module.exports = function feedbackRoutes({ store, auth }) {
   r.get('/mine', auth.requireUser, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.json({ response: await store.getFeedbackResponse(req.user.id) });
+  });
+
+  // Pre-game questions: offered once right after sign-up, always open, all optional.
+  r.get('/pregame/mine', auth.requireUser, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ response: await store.getPregameResponse(req.user.id) });
+  });
+
+  r.put('/pregame', auth.requireUser, async (req, res) => {
+    if (!(await store.hitRateLimit(`pregame:${req.user.id}`, { max: 20, windowMs: 10 * 60 * 1000 }))) {
+      return res.status(429).json({ error: 'Too many submissions. Try again in a few minutes.' });
+    }
+    const answers = validateAnswers(PREGAME, req.body?.answers);
+    res.json({ response: await store.savePregameResponse(req.user.id, answers) });
   });
 
   r.put('/', auth.requireUser, async (req, res) => {

@@ -28,6 +28,11 @@ function checkQuestion(q, where) {
 
 const seen = new Set();
 for (const q of raw.quick.questions) { checkQuestion(q, 'quick'); seen.add(q.id); }
+for (const q of raw.pregame.questions) {
+  checkQuestion(q, 'pregame');
+  if (seen.has(q.id)) throw new Error(`duplicate question id ${q.id}`);
+  seen.add(q.id);
+}
 for (const s of raw.sections) {
   if (!s.id || !s.title || !Array.isArray(s.questions)) throw new Error('bad section in questions.json');
   for (const q of s.questions) {
@@ -38,6 +43,7 @@ for (const s of raw.sections) {
 }
 
 const QUICK = Object.freeze(raw.quick.questions);
+const PREGAME = Object.freeze(raw.pregame.questions);
 const SECTIONS = Object.freeze(raw.sections);
 const SECTION_QUESTIONS = Object.freeze(SECTIONS.flatMap((s) => s.questions));
 
@@ -102,7 +108,8 @@ const forClient = () => ({
   intro: raw.intro,
   scale5: raw.scale5,
   quick: { title: raw.quick.title, intro: raw.quick.intro, questions: QUICK },
+  pregame: { title: raw.pregame.title, intro: raw.pregame.intro, questions: PREGAME },
   sections: SECTIONS,
 });
 
-module.exports = { QUICK, SECTIONS, SECTION_QUESTIONS, validateAnswers, visibleSections, pruneHidden, forClient, scale5: raw.scale5 };
+module.exports = { QUICK, PREGAME, SECTIONS, SECTION_QUESTIONS, validateAnswers, visibleSections, pruneHidden, forClient, scale5: raw.scale5 };

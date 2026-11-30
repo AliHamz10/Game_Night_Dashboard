@@ -483,5 +483,71 @@
         "short": true
       }
     ]
+  },
+  "pregame": {
+    "title": "Before you play",
+    "intro": "Seven quick questions so we can compare before and after. Takes under a minute, and every question is optional.",
+    "questions": [
+      {
+        "id": "pre_gamer",
+        "type": "single",
+        "label": "How often do you play board or video games?",
+        "options": [
+          "Rarely",
+          "A few times a month",
+          "Weekly",
+          "Most days"
+        ]
+      },
+      {
+        "id": "pre_played",
+        "type": "single",
+        "label": "Have you played Carbon Dioxide Farm before?",
+        "options": [
+          "Never",
+          "Once",
+          "A few times"
+        ],
+        "inline": true
+      },
+      {
+        "id": "pre_topic",
+        "type": "rating",
+        "label": "How much do you know about carbon credits and climate topics?",
+        "low": "Nothing",
+        "high": "A lot"
+      },
+      {
+        "id": "pre_expect_fun",
+        "type": "rating",
+        "label": "How much fun do you expect tonight to be?",
+        "low": "Not much",
+        "high": "Loads"
+      },
+      {
+        "id": "pre_prefer",
+        "type": "single",
+        "label": "Which version are you most looking forward to?",
+        "options": [
+          "At the table",
+          "On the phone",
+          "Both",
+          "Not sure"
+        ]
+      },
+      {
+        "id": "pre_competitive",
+        "type": "rating",
+        "label": "How competitive are you?",
+        "low": "Just here for fun",
+        "high": "Here to win"
+      },
+      {
+        "id": "pre_hope",
+        "type": "text",
+        "label": "What would make tonight great for you?",
+        "short": true
+      }
+    ]
   }
 }

@@ -4,7 +4,7 @@ const express = require('express');
 const { hashPassword, validatePassword, validateUsername } = require('../auth');
 const { ValidationError } = require('../scoring');
 const { parseId, optionalText, requiredText, optionalDate, optionalBool } = require('./util');
-const { QUICK, SECTIONS, SECTION_QUESTIONS, validateAnswers } = require('../feedback-questions');
+const { QUICK, PREGAME, SECTIONS, SECTION_QUESTIONS, validateAnswers } = require('../feedback-questions');
 const { summarize } = require('../feedback-summary');
 
 function parseKind(kind, { required }) {
@@ -150,8 +150,8 @@ module.exports = function adminRoutes({ store }) {
 
   r.get('/feedback', async (_req, res) => {
     res.set('Cache-Control', 'no-store');
-    const [checkins, responses, settings] = await Promise.all([store.listMatchFeedback(), store.listFeedbackResponses(), store.getSettings()]);
-    res.json({ summary: summarize(checkins, responses), open: settings.feedbackOpen, questions: { quick: QUICK, sections: SECTIONS } });
+    const [checkins, responses, pregame, settings] = await Promise.all([store.listMatchFeedback(), store.listFeedbackResponses(), store.listPregameResponses(), store.getSettings()]);
+    res.json({ summary: summarize(checkins, responses, pregame), open: settings.feedbackOpen, questions: { quick: QUICK, pregame: PREGAME, sections: SECTIONS } });
   });
 
   r.delete('/feedback', async (req, res) => {
@@ -167,6 +167,17 @@ module.exports = function adminRoutes({ store }) {
     }
     res.set('Content-Type', 'text/csv; charset=utf-8');
     res.set('Content-Disposition', 'attachment; filename="feedback-checkins.csv"');
+    res.send(lines.join('\n') + '\n');
+  });
+
+  r.get('/feedback/pregame.csv', async (_req, res) => {
+    const header = ['Player', 'Answered at', 'Updated at', ...PREGAME.map((q) => q.label)];
+    const lines = [header.map(csvCell).join(',')];
+    for (const row of await store.listPregameResponses()) {
+      lines.push([row.username, row.createdAt, row.updatedAt, ...PREGAME.map((q) => row.answers[q.id] ?? '')].map(csvCell).join(','));
+    }
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', 'attachment; filename="feedback-pregame.csv"');
     res.send(lines.join('\n') + '\n');
   });
 

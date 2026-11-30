@@ -4,7 +4,7 @@
  * Aggregates feedback rows into the numbers the admin results page shows.
  * Pure functions, no database, so they are easy to test.
  */
-const { QUICK, SECTION_QUESTIONS, scale5 } = require('./feedback-questions');
+const { QUICK, PREGAME, SECTION_QUESTIONS, scale5 } = require('./feedback-questions');
 
 const round1 = (n) => Math.round(n * 10) / 10;
 
@@ -81,13 +81,13 @@ function checkinGroup(label, rows) {
  * @param checkins rows from store.listMatchFeedback()
  * @param responses rows from store.listFeedbackResponses()
  */
-function summarize(checkins, responses) {
+function summarize(checkins, responses, pregame = []) {
   const live = checkins.filter((r) => !r.voided);
   const cv = (id) => live.map((r) => r.answers[id]);
   const rv = (id) => responses.map((r) => r.answers[id]);
   const ctx = (r) => ({ username: r.username, game: r.game, kind: r.kind, matchId: r.matchId, when: r.updatedAt });
   return {
-    counts: { checkins: live.length, checkinsVoided: checkins.length - live.length, responses: responses.length },
+    counts: { checkins: live.length, checkinsVoided: checkins.length - live.length, responses: responses.length, pregame: pregame.length },
     headline: {
       fun: average(cv('q_fun')),
       clear: average(cv('q_clear')),
@@ -105,6 +105,8 @@ function summarize(checkins, responses) {
     questionnaire: SECTION_QUESTIONS.filter((q) => q.type !== 'text').map((q) => distribution(q, rv(q.id))),
     quickText: textAnswers(QUICK, live, ctx),
     questionnaireText: textAnswers(SECTION_QUESTIONS, responses, (r) => ({ username: r.username, when: r.updatedAt })),
+    pregame: PREGAME.filter((q) => q.type !== 'text').map((q) => distribution(q, pregame.map((r) => r.answers[q.id]))),
+    pregameText: textAnswers(PREGAME, pregame, (r) => ({ username: r.username, when: r.updatedAt })),
   };
 }
 
