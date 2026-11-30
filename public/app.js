@@ -602,7 +602,7 @@
           </ol>
         </div>
         <div class="card play-qr-card">
-          <div class="eyebrow">Scan to open the game</div>
+          <div class="tv-card-title">📱 Online game</div><div class="eyebrow">Scan to play on your phone</div>
           <div class="play-qr">${qrSvg(gameUrl(), 'QR code for the online game')}</div>
           <div class="row copy-row"><code>${esc(gameUrl())}</code><button type="button" class="small secondary" data-copy-game>Copy link</button></div>
         </div>
@@ -656,14 +656,16 @@
           </section>
           <aside class="tv-side">
             <div class="card tv-join-card">
-              <div class="eyebrow">Scan to join</div>
-              ${qrSvg(joinUrl(), 'Scan to join game night')}
+              <div class="tv-card-title">🎲 Physical game</div>
+              <div class="tv-card-sub">Scan to join the leaderboard</div>
+              ${qrSvg(joinUrl(), 'Physical game: scan to join the leaderboard')}
               <div class="tv-url">${esc(location.host)}</div>
-              <div class="muted small">Scan with your phone camera, or open the address and tap <strong>Join game night</strong></div>
+              <div class="muted small">Make your player, then play at the tables. An organiser records your result.</div>
             </div>
             <div class="card tv-play-card">
-              <div class="eyebrow">Play online</div>
-              ${qrSvg(gameUrl(), 'Scan to open the online game')}
+              <div class="tv-card-title">📱 Online game</div>
+              <div class="tv-card-sub">Scan to play on your phone</div>
+              ${qrSvg(gameUrl(), 'Online game: scan to play on your phone')}
               <div class="tv-url">${esc(gameHost())}</div>
               <div class="muted small">Use your leaderboard name in the game, and your wins appear here.</div>
             </div>
