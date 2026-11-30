@@ -802,7 +802,7 @@
       await refreshMeta();
       confetti();
       toast(`Welcome, ${me().username}! You're on the board.`);
-      location.hash = '#/';
+      location.hash = '#/welcome';
     });
   };
 
@@ -813,7 +813,7 @@
         <div class="card">
           <div class="profile-head">${avatar(me().username, 'lg')}<div><h2>${esc(me().username)}</h2>
             ${me().isAdmin ? '<span class="chip admin">admin</span>' : '<span class="chip">player</span>'}</div></div>
-          <p class="small"><a href="#/player/${me().id}">View my stats →</a></p>
+          <p class="small"><a href="#/player/${me().id}">View my stats →</a> · <a href="#/welcome">Pre-game questions →</a></p>
         </div>
         <div class="card">
           <h2>Change password</h2>
@@ -1028,6 +1028,44 @@
       } finally { btn.disabled = false; }
     });
   }
+
+  /** Pre-game questions, shown once right after sign-up. Every answer is optional; Skip is always there. */
+  views.welcome = async () => {
+    if (!me()) { location.hash = '#/login'; return; }
+    const [q, { response }] = await Promise.all([loadQuestions(), api('GET', '/feedback/pregame/mine')]);
+    const pre = q.pregame;
+    const answers = { ...((response && response.answers) || {}) };
+    render(`
+      <div class="narrow">
+        <div class="page-head"><div><div class="eyebrow">Welcome, ${esc(me().username)}</div><h1>${esc(pre.title)}</h1></div></div>
+        <p class="lead">${esc(pre.intro)}${response ? ' You answered before; saving again replaces it.' : ''}</p>
+        <div class="card">
+          <div id="fb-questions">${pre.questions.map((qq, i) => questionHtml(qq, answers[qq.id], { num: i + 1, scale5: q.scale5 })).join('')}</div>
+          <div class="form-error alert error hidden" id="fb-error"></div>
+          <div class="fb-actions">
+            <button type="button" class="secondary" data-skip>Skip for now</button>
+            <span class="spacer"></span>
+            <button type="button" data-save>Save and go to the board</button>
+          </div>
+        </div>
+      </div>`);
+    bindQuestions(document.getElementById('fb-questions'), pre.questions, (id, value) => setAnswer(answers, id, value));
+    $app.querySelector('[data-skip]').addEventListener('click', () => { location.hash = '#/'; });
+    $app.querySelector('[data-save]').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        if (Object.keys(answers).length) await api('PUT', '/feedback/pregame', { answers });
+        toast(Object.keys(answers).length ? 'Thanks! Have a great game night.' : 'No answers given, nothing saved.');
+        location.hash = '#/';
+      } catch (err) {
+        const box = document.getElementById('fb-error');
+        box.textContent = err.message;
+        box.classList.remove('hidden');
+        btn.disabled = false;
+      }
+    });
+  };
 
   /** End-of-night questionnaire, one section per step. */
   views.feedback = async () => {
@@ -1412,6 +1450,7 @@
         ${stat('Knew what to do', avg(h.clear))}
         ${stat('Again tonight', pct(h.againTonight))}
         ${stat('Had a problem', pct(h.problems))}
+        ${stat('Pre-game answers', s.counts.pregame, ICON.users)}
         ${stat('Questionnaires', s.counts.responses, ICON.star)}
         ${stat('Recommend (NPS)', h.nps === null ? '–' : h.nps)}
         ${stat('Would play again', pct(h.playAgain))}
@@ -1425,6 +1464,9 @@
       </div>
       <div class="grid-2">
         <div class="stack">
+          <section class="card"><h2>Before the game</h2>
+            ${s.counts.pregame ? s.pregame.map(distributionHtml).join('') : '<p class="muted small">No answers yet. New players get these questions right after they sign up.</p>'}
+          </section>
           <section class="card"><h2>Quick check-in answers</h2>${s.quick.map(distributionHtml).join('')}</section>
           <section class="card"><h2>Questionnaire answers</h2>
             ${s.counts.responses ? sectionBlocks : '<p class="muted small">No questionnaires yet. Open feedback below and ask players to tap "Give feedback" on their phone.</p>'}
@@ -1443,11 +1485,14 @@
             <div class="spacer-18"></div>
             <h3 class="small muted">In the questionnaire</h3>
             ${quotesHtml(s.questionnaireText, false)}
+            <div class="spacer-18"></div>
+            <h3 class="small muted">Before the game</h3>
+            ${quotesHtml(s.pregameText, false)}
           </div>
           <div class="card">
             <h2>Export</h2>
             <p class="small muted">One row per player per match, and one row per questionnaire.</p>
-            <div class="row"><a class="btn secondary small" href="/api/admin/feedback/checkins.csv">Check-ins CSV</a><a class="btn secondary small" href="/api/admin/feedback/responses.csv">Questionnaires CSV</a></div>
+            <div class="row"><a class="btn secondary small" href="/api/admin/feedback/checkins.csv">Check-ins CSV</a><a class="btn secondary small" href="/api/admin/feedback/responses.csv">Questionnaires CSV</a><a class="btn secondary small" href="/api/admin/feedback/pregame.csv">Pre-game CSV</a></div>
           </div>
           <div class="card">
             <h2>Next test evening</h2>
@@ -1678,7 +1723,7 @@
     'match.create': 'recorded match', 'match.update': 'edited match', 'match.void': 'voided match', 'match.restore': 'restored match',
     'adjustment.create': 'adjusted points', 'adjustment.void': 'undid adjustment', 'adjustment.restore': 'restored adjustment',
     'settings.update': 'changed settings',
-    'feedback.checkin': 'asked the table', 'feedback.submit': 'sent feedback', 'feedback.reset': 'reset feedback',
+    'feedback.checkin': 'asked the table', 'feedback.submit': 'sent feedback', 'feedback.reset': 'reset feedback', 'feedback.pregame': 'answered pre-game questions',
   };
 
   function auditDetails(e) {
@@ -1700,7 +1745,8 @@
       ].filter(Boolean).join(', ');
       case 'feedback.checkin': return `#${d.matchId} ${d.game || ''}: ${d.players} player${d.players === 1 ? '' : 's'}`;
       case 'feedback.submit': return d.updated ? 'updated their answers' : '';
-      case 'feedback.reset': return `${d.checkins} check-ins, ${d.responses} questionnaires`;
+      case 'feedback.reset': return `${d.checkins} check-ins, ${d.responses} questionnaires${d.pregame !== undefined ? `, ${d.pregame} pre-game` : ''}`;
+      case 'feedback.pregame': return d.updated ? 'updated their answers' : '';
       default: return JSON.stringify(d);
     }
   }
@@ -1834,6 +1880,7 @@ Authorization: Bearer &lt;GAME_API_KEY&gt;
         case 'account': await views.account(); break;
         case 'feedback': await views.feedback(); break;
         case 'play': await views.play(); break;
+        case 'welcome': await views.welcome(); break;
         case 'player': await views.player(parts[1]); break;
         case 'admin': await views.admin(parts[1], parts[2]); break;
         default: render('<div class="card empty-state"><div class="big">🧭</div><h3>Page not found</h3><a class="btn" href="#/">Back to the leaderboard</a></div>');

@@ -707,10 +707,38 @@ function make(x) {
   async function resetFeedback(actorId) {
     const a = await x.one('SELECT COUNT(*)::int AS n FROM match_feedback');
     const b = await x.one('SELECT COUNT(*)::int AS n FROM feedback_responses');
+    const c = await x.one('SELECT COUNT(*)::int AS n FROM pregame_responses');
     await x.query('DELETE FROM match_feedback');
     await x.query('DELETE FROM feedback_responses');
-    await audit(actorId, 'feedback.reset', { checkins: a.n, responses: b.n });
-    return { checkins: a.n, responses: b.n };
+    await x.query('DELETE FROM pregame_responses');
+    const deleted = { checkins: a.n, responses: b.n, pregame: c.n };
+    await audit(actorId, 'feedback.reset', deleted);
+    return deleted;
+  }
+
+  async function getPregameResponse(userId) {
+    const r = await x.one('SELECT answers, created_at, updated_at FROM pregame_responses WHERE user_id = $1', [userId]);
+    return r ? { answers: parseJson(r.answers), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at) } : null;
+  }
+
+  async function savePregameResponse(userId, answers) {
+    const r = await x.one(
+      `INSERT INTO pregame_responses (user_id, answers) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET answers = excluded.answers, updated_at = now()
+       RETURNING (xmax = 0) AS inserted`,
+      [userId, JSON.stringify(answers)]
+    );
+    await audit(userId, 'feedback.pregame', { updated: !r.inserted });
+    return { ...(await getPregameResponse(userId)), updated: !r.inserted };
+  }
+
+  async function listPregameResponses() {
+    const rows = await x.query(
+      `SELECT r.user_id, r.answers, r.created_at, r.updated_at, u.username
+         FROM pregame_responses r JOIN users u ON u.id = r.user_id
+        ORDER BY r.updated_at DESC`
+    );
+    return rows.map((r) => ({ userId: r.user_id, username: r.username, answers: parseJson(r.answers), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at) }));
   }
 
   return {
@@ -726,6 +754,7 @@ function make(x) {
     leaderboard, leaderboardDetailed, perGameStats, stats, playerProfile,
     getMatchFeedback, saveMatchFeedback, listMatchFeedback,
     getFeedbackResponse, saveFeedbackResponse, listFeedbackResponses, resetFeedback,
+    getPregameResponse, savePregameResponse, listPregameResponses,
   };
 }
 

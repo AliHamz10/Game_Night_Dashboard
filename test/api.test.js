@@ -567,7 +567,7 @@ test('feedback: quick check-in at the table and the player questionnaire', async
     assert.equal(r.status, 200);
     let s = r.data.summary;
     assert.equal(r.data.open, true);
-    assert.deepEqual(s.counts, { checkins: 3, checkinsVoided: 0, responses: 2 });
+    assert.deepEqual(s.counts, { checkins: 3, checkinsVoided: 0, responses: 2, pregame: 0 });
     assert.equal(s.headline.fun, 4, '(5 + 3 + 4) / 3');
     assert.equal(s.headline.clear, 3.7);
     assert.equal(s.headline.againTonight, 67);
@@ -588,7 +588,7 @@ test('feedback: quick check-in at the table and the player questionnaire', async
 
     await admin.post(`/api/admin/matches/${digital.id}/void`, { reason: 'test' });
     s = (await admin.get('/api/admin/feedback')).data.summary;
-    assert.deepEqual(s.counts, { checkins: 2, checkinsVoided: 1, responses: 2 });
+    assert.deepEqual(s.counts, { checkins: 2, checkinsVoided: 1, responses: 2, pregame: 0 });
     assert.equal(s.byKind.find((g) => g.label === 'digital'), undefined);
     await admin.post(`/api/admin/matches/${digital.id}/restore`);
   });
@@ -612,13 +612,13 @@ test('feedback: quick check-in at the table and the player questionnaire', async
     assert.equal((await ali.del('/api/admin/feedback')).status, 403);
     const r = await admin.del('/api/admin/feedback');
     assert.equal(r.status, 200);
-    assert.deepEqual(r.data.deleted, { checkins: 3, responses: 2 });
+    assert.deepEqual(r.data.deleted, { checkins: 3, responses: 2, pregame: 0 });
     const s = (await admin.get('/api/admin/feedback')).data.summary;
-    assert.deepEqual(s.counts, { checkins: 0, checkinsVoided: 0, responses: 0 });
+    assert.deepEqual(s.counts, { checkins: 0, checkinsVoided: 0, responses: 0, pregame: 0 });
     assert.equal(s.headline.fun, null);
     const audit = (await admin.get('/api/admin/audit')).data.entries;
     assert.equal(audit[0].action, 'feedback.reset');
-    assert.deepEqual(audit[0].details, { checkins: 3, responses: 2 });
+    assert.deepEqual(audit[0].details, { checkins: 3, responses: 2, pregame: 0 });
     assert.ok(audit.some((e) => e.action === 'feedback.checkin'));
     assert.ok(audit.some((e) => e.action === 'feedback.submit'));
   });
@@ -645,4 +645,47 @@ test('online game link: default, admin can change it, only http(s) accepted', as
   assert.equal((await anon.patch('/api/admin/settings', { onlineGameUrl: 'https://evil.example' })).status, 401);
   const audit = (await admin.get('/api/admin/audit')).data.entries;
   assert.ok(audit.some((e) => e.action === 'settings.update' && e.details.onlineGameUrl === 'https://game.example.com/play'));
+});
+
+test('pre-game questions: answered after sign-up, optional, validated, summarised and exported', async (t) => {
+  const srv = await startServer();
+  t.after(srv.close);
+  const admin = client(srv.base);
+  const ali = client(srv.base);
+  const sara = client(srv.base);
+  const anon = client(srv.base);
+  await admin.post('/api/auth/login', { username: 'admin', password: 'adminpass' });
+  await ali.post('/api/auth/register', { username: 'Ali', password: 'secret1' });
+  await sara.post('/api/auth/register', { username: 'Sara', password: 'secret2' });
+
+  const q = (await anon.get('/api/feedback/questions')).data.pregame;
+  assert.ok(q.questions.length >= 5 && q.questions.length <= 7, 'between 5 and 7 questions');
+
+  assert.equal((await anon.put('/api/feedback/pregame', { answers: { pre_topic: 3 } })).status, 401);
+  assert.equal((await ali.get('/api/feedback/pregame/mine')).data.response, null);
+
+  // works while the end-of-night questionnaire is still closed
+  let r = await ali.put('/api/feedback/pregame', { answers: { pre_gamer: 'Weekly', pre_topic: 2, pre_expect_fun: 5, pre_competitive: 4, pre_hope: '  Meet people ' } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.response.updated, false);
+  assert.equal(r.data.response.answers.pre_hope, 'Meet people');
+  r = await ali.put('/api/feedback/pregame', { answers: { pre_gamer: 'Most days', pre_topic: 3, pre_hope: 'Meet people' } });
+  assert.equal(r.data.response.updated, true);
+  assert.equal((await ali.get('/api/feedback/pregame/mine')).data.response.answers.pre_gamer, 'Most days');
+
+  assert.equal((await sara.put('/api/feedback/pregame', { answers: { pre_topic: 9 } })).status, 400);
+  assert.equal((await sara.put('/api/feedback/pregame', { answers: { pre_played: 'Maybe' } })).status, 400);
+  assert.equal((await sara.put('/api/feedback/pregame', { answers: { fun: 5 } })).status, 400, 'end-of-night questions are not accepted here');
+  r = await sara.put('/api/feedback/pregame', { answers: { pre_topic: 5, pre_prefer: 'On the phone' } });
+  assert.equal(r.status, 200);
+
+  const s = (await admin.get('/api/admin/feedback')).data.summary;
+  assert.equal(s.counts.pregame, 2);
+  assert.equal(s.pregame.find((d) => d.id === 'pre_topic').average, 4);
+  assert.equal(s.pregameText[0].items[0].text, 'Meet people');
+
+  const csv = (await admin.get('/api/admin/feedback/pregame.csv')).data.trim().split('\n');
+  assert.equal(csv.length, 3);
+  assert.match(csv[0], /^"Player","Answered at","Updated at","How often do you play/);
+  assert.equal((await ali.get('/api/admin/feedback/pregame.csv')).status, 403);
 });

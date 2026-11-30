@@ -127,6 +127,16 @@ const MIGRATIONS = [
 
   INSERT INTO settings (key, value) VALUES ('feedback_open', 'false');
   `,
+  `
+  -- Pre-game questions, answered once right after a player signs up.
+  CREATE TABLE pregame_responses (
+    id         INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id    INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    answers    JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+  `,
 ];
 
 // --------------------------------------------------------------- executors
