@@ -285,7 +285,7 @@
     const active = (href) => route === href || (href !== '/' && route.startsWith(href + '/'));
     const link = (href, label, cls = '') => `<a href="#${href}" class="${cls} ${active(href) ? 'active' : ''}">${label}</a>`;
     const u = me();
-    let html = link('/', 'Leaderboard') + link('/how', 'How it works') + link('/tv', 'TV mode');
+    let html = link('/', 'Leaderboard') + link('/play', 'Play online') + link('/how', 'How it works') + link('/tv', 'TV mode');
     if (u) {
       if (u.isAdmin) html += link('/admin', 'Admin');
       html += '<span class="nav-sep"></span>';
@@ -299,7 +299,7 @@
     }
     $nav.innerHTML = html;
     applyDynamic($nav);
-    const foot = [['#/how', 'How it works'], ['#/tv', 'TV mode']];
+    const foot = [['#/play', 'Play online'], ['#/how', 'How it works'], ['#/tv', 'TV mode']];
     if (u && state.meta && state.meta.feedbackOpen) foot.push(['#/feedback', 'Feedback']);
     if (!u) foot.push(['#/login', 'Organizer login']);
     else if (u.isAdmin) foot.push(['#/admin', 'Admin portal']);
@@ -522,6 +522,7 @@
     } else {
       items = [bigBtn(`#/player/${u.id}`, 'blue', 'user', 'My stats'), tv('yellow')];
     }
+    items.splice(u ? 1 : 2, 0, bigBtn('#/play', 'yellow play-action', 'globe', 'Play online', 'Wins count here'));
     if (u && state.meta.feedbackOpen) items.splice(1, 0, bigBtn('#/feedback', 'yellow', 'star', 'Give feedback', 'How was tonight?'));
     return `<div class="actions-stack">${items.join('')}</div>`;
   }
@@ -563,6 +564,57 @@
     };
     await draw();
     every(15000, () => draw().catch(() => {}));
+  };
+
+  // ------------------------------------------------------------ play online
+  const gameUrl = () => (state.meta && state.meta.onlineGameUrl) || 'https://documentation-phone.vercel.app';
+  const gameHost = () => { try { return new URL(gameUrl()).host; } catch { return gameUrl(); } };
+
+  /** Sends players to the online game, with the exact name to type so their wins come back here. */
+  views.play = async () => {
+    await loadQr();
+    const u = me();
+    const reg = state.meta.registrationOpen;
+    const nameCard = u ? `
+      <div class="card play-name">
+        <div class="eyebrow">Your name in the game</div>
+        <div class="play-name-row"><span class="play-name-val">${esc(u.username)}</span>
+          <button type="button" class="secondary small" data-copy-name>Copy</button></div>
+        <p class="small muted">Type <strong>exactly this name</strong> when you join a game. Capitals don't matter. Any other name means your wins don't reach the leaderboard.</p>
+      </div>` : `
+      <div class="card play-name warn">
+        <div class="eyebrow">Before you play</div>
+        <h2>Register first, so your wins count</h2>
+        <p class="small muted">Online results are matched to leaderboard names. Make your player, then use that same name in the game.</p>
+        <div class="row">${reg ? '<a class="btn" href="#/register">Join game night</a>' : ''}<a class="btn secondary" href="#/login">Log in</a></div>
+      </div>`;
+    render(`
+      <div class="narrow play">
+        <div class="page-head"><div><div class="eyebrow">${esc(eventName())}</div><h1>Play online</h1></div></div>
+        ${nameCard}
+        <a class="btn-big blue play-open" href="${esc(gameUrl())}" target="_blank" rel="noopener"><span class="bicon">${ICON.globe}</span><span>Open the game<span class="bsub">${esc(gameHost())}</span></span></a>
+        <div class="card">
+          <h3>How it works</h3>
+          <ol class="play-steps">
+            <li><b>Open the game</b> with the button above, or scan the code on another phone.</li>
+            <li><b>Start or join a room</b> in the game and type your leaderboard name${u ? `: <strong>${esc(u.username)}</strong>` : ''}.</li>
+            <li><b>Finish the match.</b> The result lands on this leaderboard by itself within seconds: 1st = 2 pts, 2nd = 1 pt, bots never score.</li>
+          </ol>
+        </div>
+        <div class="card play-qr-card">
+          <div class="eyebrow">Scan to open the game</div>
+          <div class="play-qr">${qrSvg(gameUrl(), 'QR code for the online game')}</div>
+          <div class="row copy-row"><code>${esc(gameUrl())}</code><button type="button" class="small secondary" data-copy-game>Copy link</button></div>
+        </div>
+      </div>`);
+    $app.querySelector('[data-copy-name]')?.addEventListener('click', async (e) => {
+      await copyText(u.username);
+      e.currentTarget.textContent = 'Copied!';
+    });
+    $app.querySelector('[data-copy-game]')?.addEventListener('click', async (e) => {
+      await copyText(gameUrl());
+      e.currentTarget.textContent = 'Copied!';
+    });
   };
 
   views.tv = async () => {
@@ -608,6 +660,12 @@
               ${qrSvg(joinUrl(), 'Scan to join game night')}
               <div class="tv-url">${esc(location.host)}</div>
               <div class="muted small">Scan with your phone camera, or open the address and tap <strong>Join game night</strong></div>
+            </div>
+            <div class="card tv-play-card">
+              <div class="eyebrow">Play online</div>
+              ${qrSvg(gameUrl(), 'Scan to open the online game')}
+              <div class="tv-url">${esc(gameHost())}</div>
+              <div class="muted small">Use your leaderboard name in the game, and your wins appear here.</div>
             </div>
             ${highlights(leaderboard).length ? `<div class="card"><h3>Highlights</h3>${highlightsHtml(leaderboard)}</div>` : ''}
             <div class="card">
@@ -1638,6 +1696,7 @@
         d.registrationOpen !== undefined ? `registration ${d.registrationOpen ? 'opened' : 'closed'}` : '',
         d.feedbackOpen !== undefined ? `feedback ${d.feedbackOpen ? 'opened' : 'closed'}` : '',
         d.eventName !== undefined ? `event name "${d.eventName}"` : '',
+        d.onlineGameUrl !== undefined ? `game link ${d.onlineGameUrl}` : '',
       ].filter(Boolean).join(', ');
       case 'feedback.checkin': return `#${d.matchId} ${d.game || ''}: ${d.players} player${d.players === 1 ? '' : 's'}`;
       case 'feedback.submit': return d.updated ? 'updated their answers' : '';
@@ -1684,6 +1743,14 @@
             <button class="${settings.feedbackOpen ? 'danger' : ''}" data-toggle-fb="${!settings.feedbackOpen}">
               ${settings.feedbackOpen ? 'Close feedback' : 'Open feedback'}</button>
           </div>
+          <form class="card" id="game-link-form">
+            <h2>Online game</h2>
+            <p class="small muted">Where the <strong>Play online</strong> button and the TV-screen code send players.</p>
+            <div class="form-error alert error hidden"></div>
+            <div class="field"><label for="game-url">Game link</label>
+              <input id="game-url" name="onlineGameUrl" type="url" maxlength="300" required value="${esc(settings.onlineGameUrl)}" placeholder="https://…"></div>
+            <div class="row"><button type="submit">Save link</button><a class="btn secondary small" href="${esc(settings.onlineGameUrl)}" target="_blank" rel="noopener">Test it</a></div>
+          </form>
           <div class="card">
             <h2>Share</h2>
             <p class="small muted">Send this link, or let people scan the code:</p>
@@ -1718,6 +1785,12 @@ Authorization: Bearer &lt;GAME_API_KEY&gt;
     $el.querySelector('[data-more-audit]')?.addEventListener('click', (e) => {
       $el.querySelectorAll('.audit-extra').forEach((r) => r.classList.remove('hidden'));
       e.currentTarget.remove();
+    });
+    onSubmit(document.getElementById('game-link-form'), async (data) => {
+      await api('PATCH', '/admin/settings', { onlineGameUrl: data.onlineGameUrl });
+      await refreshMeta();
+      toast('Game link saved.');
+      adminViews.settings($el);
     });
     onSubmit(document.getElementById('event-form'), async (data) => {
       await api('PATCH', '/admin/settings', { eventName: data.eventName });
@@ -1760,6 +1833,7 @@ Authorization: Bearer &lt;GAME_API_KEY&gt;
         case 'register': await views.register(); break;
         case 'account': await views.account(); break;
         case 'feedback': await views.feedback(); break;
+        case 'play': await views.play(); break;
         case 'player': await views.player(parts[1]); break;
         case 'admin': await views.admin(parts[1], parts[2]); break;
         default: render('<div class="card empty-state"><div class="big">🧭</div><h3>Page not found</h3><a class="btn" href="#/">Back to the leaderboard</a></div>');
