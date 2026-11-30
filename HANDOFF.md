@@ -24,6 +24,10 @@ A web app for a game-night test evening:
     the Game API. The API refuses physical games.
 - **Admin portal:** record/edit/void matches, undo, manual point adjustments,
   players, games, event name, registration on/off, CSV export, activity log.
+- **Feedback:** after saving a match the admin gets six quick questions to ask
+  each player at the table (stored per match and player). Players can also fill
+  in a longer questionnaire on their phone when feedback is opened. Results,
+  breakdowns and CSV exports under Admin, Feedback. See `docs/feedback/README.md`.
 
 **Live site:** https://game-night-alihamzasworld.vercel.app
 
@@ -157,9 +161,12 @@ src/scoring.js        seat validation & points (pure, unit-tested)
 src/db.js             pg (production) / PGlite (local, tests) + migrations (advisory lock)
 src/store.js          all SQL: users, sessions, games, matches, adjustments, leaderboard, stats
 src/auth.js           scrypt passwords, hashed session cookies, game-key check
-src/routes/           public, auth, admin, integration (Game API)
+src/routes/           public, auth, admin, integration (Game API), feedback (player questionnaire)
+src/feedback-questions.js  loads docs/feedback/questions.json, validates answers
+src/feedback-summary.js    aggregates check-ins and questionnaires for the results page
 public/               vanilla JS SPA (no build step): app.js, styles.css, theme.js, vendor/qrcode.js
 docs/GAME_API.md      developer guide for automatic scores
+docs/feedback/        question set (JSON), printable PDF, results of the build
 examples/             report-match.mjs (CLI), nextjs-game-night.ts (connector)
 test/                 node:test, against PGlite or real Postgres
 ```

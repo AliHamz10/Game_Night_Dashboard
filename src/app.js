@@ -9,6 +9,7 @@ const publicRoutes = require('./routes/public');
 const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
 const integrationRoutes = require('./routes/integration');
+const feedbackRoutes = require('./routes/feedback');
 
 function createApp({ db, config }) {
   const store = createStore(db);
@@ -52,6 +53,7 @@ function createApp({ db, config }) {
   app.use('/api/auth', authRoutes(ctx));
   app.use('/api/admin', auth.requireAdmin, adminRoutes(ctx));
   app.use('/api/integration', integrationRoutes(ctx));
+  app.use('/api/feedback', feedbackRoutes(ctx));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
   app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: '1h' }));

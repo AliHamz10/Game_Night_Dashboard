@@ -1,5 +1,7 @@
 # Build prompt: feedback in the Game Night dashboard
 
+> Status: implemented. This is the spec the feature was built from; see `README.md` in this folder for how to use it.
+
 Paste everything below the line into Claude Code inside this repository
 (`AliHamz10/Game_Night_Dashboard`, branch off `main`). The question set it
 refers to is `docs/feedback/questions.json`, already in the repo. The printable

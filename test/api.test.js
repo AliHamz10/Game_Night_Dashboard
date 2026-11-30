@@ -63,6 +63,7 @@ function client(base) {
     post: (p, b, h) => call('POST', p, b ?? {}, h),
     put: (p, b) => call('PUT', p, b),
     patch: (p, b) => call('PATCH', p, b),
+    del: (p) => call('DELETE', p),
   };
 }
 
@@ -426,4 +427,199 @@ test('game API refuses physical games (admins enter those)', async (t) => {
   }, { Authorization: `Bearer ${GAME_KEY}` });
   assert.equal(r.status, 400);
   assert.match(r.data.error, /physical game/);
+});
+
+test('feedback: quick check-in at the table and the player questionnaire', async (t) => {
+  const srv = await startServer();
+  t.after(srv.close);
+  const admin = client(srv.base);
+  const ali = client(srv.base);
+  const sara = client(srv.base);
+  const omar = client(srv.base);
+  await admin.post('/api/auth/login', { username: 'admin', password: 'adminpass' });
+  await ali.post('/api/auth/register', { username: 'Ali', password: 'secret1' });
+  await sara.post('/api/auth/register', { username: 'Sara', password: 'secret2' });
+  await omar.post('/api/auth/register', { username: 'Omar', password: 'secret3' });
+  const users = Object.fromEntries((await admin.get('/api/admin/users')).data.users.map((u) => [u.username, u.id]));
+  const catan = (await admin.post('/api/admin/games', { name: 'Catan', kind: 'physical' })).data.game;
+  const uno = (await admin.post('/api/admin/games', { name: 'Uno Online', kind: 'digital' })).data.game;
+
+  const physical = (await admin.post('/api/admin/matches', {
+    gameId: catan.id,
+    seats: [{ place: 1, userId: users.Ali }, { place: 2, userId: users.Sara }, { place: 3, userId: users.Omar }, { place: 4, userId: null }],
+  })).data.match;
+  const digital = (await admin.post('/api/admin/matches', {
+    gameId: uno.id,
+    seats: [{ place: 1, userId: users.Sara }, { place: 2, userId: users.Ali }, { place: 3, userId: null }, { place: 4, userId: null }],
+  })).data.match;
+
+  await t.test('questions are served from the JSON and admin endpoints are protected', async () => {
+    const r = await ali.get('/api/feedback/questions');
+    assert.equal(r.status, 200);
+    assert.equal(r.data.quick.questions.length, 6);
+    assert.ok(r.data.sections.length >= 5);
+    assert.equal(r.data.open, false);
+    assert.equal((await ali.get(`/api/admin/matches/${physical.id}/feedback`)).status, 403);
+    assert.equal((await ali.get('/api/admin/feedback')).status, 403);
+    assert.equal((await ali.get('/api/admin/feedback/checkins.csv')).status, 403);
+  });
+
+  await t.test('admin records check-in answers for the real players of a match', async () => {
+    let r = await admin.get(`/api/admin/matches/${physical.id}/feedback`);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.data.feedback, []);
+    assert.equal(r.data.match.seats.filter((s) => !s.isBot).length, 3);
+
+    r = await admin.put(`/api/admin/matches/${physical.id}/feedback`, {
+      players: [
+        { userId: users.Ali, answers: { q_fun: 5, q_clear: '4', q_length: 'About right', q_issue: 'None', q_again: 'Yes', q_change: '  Nothing  ' } },
+        { userId: users.Sara, answers: { q_fun: 3, q_issue: 'A confusing rule', q_change: 'Explain trading better' } },
+        { userId: users.Omar, answers: {} },
+      ],
+    });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.feedback.length, 2, 'the player with no answers gets no row');
+    const aliRow = r.data.feedback.find((f) => f.userId === users.Ali);
+    assert.deepEqual(aliRow.answers, { q_fun: 5, q_clear: 4, q_length: 'About right', q_issue: 'None', q_again: 'Yes', q_change: 'Nothing' });
+    assert.equal(aliRow.askedBy, 'admin');
+
+    const list = await admin.get('/api/admin/matches');
+    assert.equal(list.data.matches.find((m) => m.id === physical.id).feedbackCount, 2);
+    assert.equal(list.data.matches.find((m) => m.id === digital.id).feedbackCount, 0);
+  });
+
+  await t.test('check-in validation: bots, strangers, bad values, duplicates', async () => {
+    let r = await admin.put(`/api/admin/matches/${digital.id}/feedback`, { players: [{ userId: users.Omar, answers: { q_fun: 4 } }] });
+    assert.equal(r.status, 400, 'Omar did not play the digital match');
+    assert.match(r.data.error, /did not play/);
+    r = await admin.put(`/api/admin/matches/${physical.id}/feedback`, { players: [{ userId: users.Ali, answers: { q_fun: 7 } }] });
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /How fun was that match/);
+    r = await admin.put(`/api/admin/matches/${physical.id}/feedback`, { players: [{ userId: users.Ali, answers: { q_length: 'Forever' } }] });
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /pick one of the given options/);
+    r = await admin.put(`/api/admin/matches/${physical.id}/feedback`, { players: [{ userId: users.Ali, answers: { nope: 1 } }] });
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /Unknown question/);
+    r = await admin.put(`/api/admin/matches/${physical.id}/feedback`, { players: [{ userId: users.Ali, answers: {} }, { userId: users.Ali, answers: {} }] });
+    assert.equal(r.status, 400);
+    r = await admin.put('/api/admin/matches/9999/feedback', { players: [{ userId: users.Ali, answers: { q_fun: 1 } }] });
+    assert.equal(r.status, 404);
+  });
+
+  await t.test('saving again overwrites, and an empty answer set removes the row', async () => {
+    let r = await admin.put(`/api/admin/matches/${physical.id}/feedback`, {
+      players: [{ userId: users.Ali, answers: { q_fun: 2, q_again: 'No' } }, { userId: users.Sara, answers: {} }],
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.feedback.length, 1);
+    assert.deepEqual(r.data.feedback[0].answers, { q_fun: 2, q_again: 'No' });
+    // restore richer data for the summary checks below
+    r = await admin.put(`/api/admin/matches/${physical.id}/feedback`, {
+      players: [
+        { userId: users.Ali, answers: { q_fun: 5, q_clear: 4, q_length: 'Too long', q_issue: 'None', q_again: 'Yes', q_change: 'Shorter rounds' } },
+        { userId: users.Sara, answers: { q_fun: 3, q_clear: 2, q_length: 'About right', q_issue: 'A confusing rule', q_again: 'Maybe' } },
+      ],
+    });
+    assert.equal(r.status, 200);
+    r = await admin.put(`/api/admin/matches/${digital.id}/feedback`, {
+      players: [{ userId: users.Sara, answers: { q_fun: 4, q_clear: 5, q_issue: 'Bug or glitch (digital)', q_again: 'Yes' } }],
+    });
+    assert.equal(r.status, 200);
+  });
+
+  await t.test('questionnaire: closed by default, then players submit once and can update', async () => {
+    let r = await ali.put('/api/feedback', { answers: { played: 'Both', fun: 5 } });
+    assert.equal(r.status, 403);
+    assert.equal((await ali.get('/api/feedback/mine')).data.response, null);
+
+    r = await admin.patch('/api/admin/settings', { feedbackOpen: true });
+    assert.equal(r.data.settings.feedbackOpen, true);
+    assert.equal((await ali.get('/api/meta')).data.feedbackOpen, true);
+
+    r = await ali.put('/api/feedback', { answers: { fun: 5 } });
+    assert.equal(r.status, 400, 'must say which versions were played');
+
+    r = await ali.put('/api/feedback', {
+      answers: { played: 'Physical (table) only', fun: 5, nps: 9, again: 'Definitely', rules_clear: 4, phys_setup: 5, dig_join: 2, prefer: 'Digital', change_one: 'More snacks' },
+    });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.response.updated, false);
+    assert.equal(r.data.response.answers.dig_join, undefined, 'digital section hidden for table-only players');
+    assert.equal(r.data.response.answers.prefer, undefined, 'comparison hidden too');
+    assert.equal(r.data.response.answers.phys_setup, 5);
+
+    r = await ali.put('/api/feedback', { answers: { played: 'Both', fun: 4, nps: 10, again: 'Probably', dig_join: 2, prefer: 'Digital' } });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.response.updated, true);
+    assert.equal(r.data.response.answers.dig_join, 2);
+    assert.equal((await ali.get('/api/feedback/mine')).data.response.answers.nps, 10);
+
+    r = await sara.put('/api/feedback', { answers: { played: 'Digital (phone) only', fun: 3, nps: 4, again: 'Not sure', dig_bugs: 'Once', dig_improve: 'Less lag' } });
+    assert.equal(r.status, 200);
+    r = await ali.put('/api/feedback', { answers: { played: 'Both', nps: 11 } });
+    assert.equal(r.status, 400);
+    assert.equal((await client(srv.base).put('/api/feedback', { answers: { played: 'Both' } })).status, 401);
+  });
+
+  await t.test('summary: averages, NPS, per-version and per-game breakdown, voided matches excluded', async () => {
+    let r = await admin.get('/api/admin/feedback');
+    assert.equal(r.status, 200);
+    let s = r.data.summary;
+    assert.equal(r.data.open, true);
+    assert.deepEqual(s.counts, { checkins: 3, checkinsVoided: 0, responses: 2 });
+    assert.equal(s.headline.fun, 4, '(5 + 3 + 4) / 3');
+    assert.equal(s.headline.clear, 3.7);
+    assert.equal(s.headline.againTonight, 67);
+    assert.equal(s.headline.problems, 67);
+    assert.equal(s.headline.nps, 0, 'one promoter (10), one detractor (4)');
+    assert.equal(s.headline.playAgain, 50);
+    const physicalRow = s.byKind.find((g) => g.label === 'physical');
+    assert.equal(physicalRow.count, 2);
+    assert.equal(physicalRow.fun, 4);
+    assert.equal(physicalRow.tooLong, 50);
+    assert.equal(s.byKind.find((g) => g.label === 'digital').fun, 4);
+    assert.equal(s.byGame[0].label, 'Catan');
+    assert.equal(s.byGame[0].count, 2);
+    const funDist = s.quick.find((d) => d.id === 'q_fun');
+    assert.equal(funDist.buckets.find((b) => b.value === 5).count, 1);
+    assert.equal(s.quickText[0].items[0].text, 'Shorter rounds');
+    assert.ok(s.questionnaireText.some((g) => g.items.some((i) => i.text === 'Less lag')));
+
+    await admin.post(`/api/admin/matches/${digital.id}/void`, { reason: 'test' });
+    s = (await admin.get('/api/admin/feedback')).data.summary;
+    assert.deepEqual(s.counts, { checkins: 2, checkinsVoided: 1, responses: 2 });
+    assert.equal(s.byKind.find((g) => g.label === 'digital'), undefined);
+    await admin.post(`/api/admin/matches/${digital.id}/restore`);
+  });
+
+  await t.test('CSV exports', async () => {
+    let r = await admin.get('/api/admin/feedback/checkins.csv');
+    assert.equal(r.status, 200);
+    let lines = r.data.trim().split('\n');
+    assert.equal(lines.length, 4, 'header + 3 check-ins');
+    assert.match(lines[0], /^"Match","Played at","Game","Version","Voided","Player","Place","How fun was that match/);
+    assert.ok(lines.some((l) => l.includes('"Catan","physical","no","Ali","1","5"')), lines.join('\n'));
+
+    r = await admin.get('/api/admin/feedback/responses.csv');
+    assert.equal(r.status, 200);
+    lines = r.data.trim().split('\n');
+    assert.equal(lines.length, 3, 'header + 2 responses');
+    assert.match(lines[0], /^"Player","Submitted at","Updated at","Your leaderboard name/);
+  });
+
+  await t.test('reset wipes everything and is audited', async () => {
+    assert.equal((await ali.del('/api/admin/feedback')).status, 403);
+    const r = await admin.del('/api/admin/feedback');
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.data.deleted, { checkins: 3, responses: 2 });
+    const s = (await admin.get('/api/admin/feedback')).data.summary;
+    assert.deepEqual(s.counts, { checkins: 0, checkinsVoided: 0, responses: 0 });
+    assert.equal(s.headline.fun, null);
+    const audit = (await admin.get('/api/admin/audit')).data.entries;
+    assert.equal(audit[0].action, 'feedback.reset');
+    assert.deepEqual(audit[0].details, { checkins: 3, responses: 2 });
+    assert.ok(audit.some((e) => e.action === 'feedback.checkin'));
+    assert.ok(audit.some((e) => e.action === 'feedback.submit'));
+  });
 });

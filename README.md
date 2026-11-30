@@ -9,6 +9,7 @@ Accounts, a live leaderboard and an admin panel for our game night.
 - **Physical table games** have no bots. They need **at least 3 real people**, and empty seats are always the last places.
 - **TV mode** (`#/tv`): a big, auto-refreshing leaderboard to put on a screen.
 - **Game API:** digital games can report results automatically.
+- **Feedback:** right after recording a match, admins get six quick questions to ask the players at the table. At the end of the night players fill in a longer questionnaire on their phone. Results, per-game and table-versus-phone breakdowns and CSV exports live under Admin → Feedback.
 
 **Live:** https://game-night-alihamzasworld.vercel.app (Vercel project `game-night`, Neon Postgres). Every push to `main` deploys to production automatically; other branches get preview deployments. See `CLAUDE.md` and `HANDOFF.md`.
 
