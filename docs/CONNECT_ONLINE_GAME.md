@@ -1,10 +1,21 @@
 # Connecting the online game to the leaderboard
 
-This is the brief for whoever works in the **game's** repository (a person or a
-Claude Code session). Paste the "Task" section into Claude Code there.
+**Status (2026-11-30): the code on both sides is done.** The game is **Carbon
+Dioxide Farm** (`documentation-phone` repo). It has `src/lib/game-night.ts`,
+hooked into the single place an online match is persisted as finished,
+reporting a full ranking (not just the winner) keyed by
+`${sessionId}-${winnerSeq}`. What remains is operational, not code:
 
-The leaderboard side is finished and live. Nothing needs changing in this repo
-for the connection to work.
+1. **Leaderboard admin:** Admin → Games → add a Digital game named exactly
+   `Carbon Dioxide Farm`. Must match the string the game sends, case-insensitive.
+2. **Rotate `GAME_API_KEY`** on this project's Vercel settings (the old value
+   was exposed in chat) and redeploy.
+3. **Set the game's env vars** on the `documentation-phone` Vercel project:
+   `GAME_NIGHT_URL=https://game-night-alihamzasworld.vercel.app` and
+   `GAME_NIGHT_API_KEY=<the new rotated key>`. Redeploy.
+4. Players must register on the leaderboard with the **same name** they use to
+   join the game (case-insensitive); an unmatched name is silently skipped
+   (that seat just doesn't score), it does not fail the match.
 
 ## What already exists on the leaderboard
 
@@ -12,46 +23,10 @@ for the connection to work.
 - Game API is on. Full reference: `docs/GAME_API.md` in this repo.
 - Shared secret: Vercel env var `GAME_API_KEY` on the `game-night` project
   (Settings, Environment Variables). Copy its value from there; it is not in git.
-- Drop-in connector for a Next.js App Router game: `examples/nextjs-game-night.ts`.
-
-## Before the evening (admin, in the leaderboard UI)
-
-1. Log in as admin, open Admin, then Games, and add the online game as **Digital**.
-   The name you choose is the `game` string the game must send (case-insensitive).
-2. Players register on the leaderboard. Their registered name is what the game
-   must send as the player name.
-
-## Task (paste into Claude Code in the game repo)
-
-```
-Connect this game to the Game Night leaderboard so finished matches are scored automatically.
-
-1. Copy the connector from the leaderboard repo
-   (https://github.com/AliHamz10/Game_Night_Dashboard, file examples/nextjs-game-night.ts)
-   into this repo as lib/game-night.ts. Do not edit its request format.
-2. It reads two server-side env vars. Add them to .env.example with empty values,
-   and tell me to set the real ones on this project's Vercel settings for
-   Production and Preview:
-     GAME_NIGHT_URL=https://game-night-alihamzasworld.vercel.app
-     GAME_NIGHT_API_KEY=<value of GAME_API_KEY from the leaderboard's Vercel project>
-   Never read these from a client component and never expose them with NEXT_PUBLIC_.
-3. Find the single server-side place where a match is decided as finished
-   (room closes, final ranks known). Call, from server code only:
-     await reportMatchToGameNight('<game name as added in the leaderboard admin>',
-       `${room.id}-round-${room.round}`,
-       room.players.map(p => ({ leaderboardName: p.name, rank: p.finalRank })));
-   The second argument must be stable and unique per match; retries with the same
-   id are safe and never double count.
-4. Log the result. If result.ok is false, log result.status and result.error and do
-   not crash the game; the leaderboard admin can enter the match by hand.
-5. Player names must match registered leaderboard names (case-insensitive).
-   In the lobby, call listGameNightPlayers() from the connector and warn any
-   player whose name is not registered, with a link to
-   https://game-night-alihamzasworld.vercel.app/#/register
-6. Add a test for the "match finished" handler that asserts reportMatchToGameNight
-   is called once with the right game name, match id and ranks.
-7. Open a pull request into this repo's default branch. Do not commit any key.
-```
+- Generic drop-in connector for any other Next.js App Router game:
+  `examples/nextjs-game-night.ts` (the one actually used by
+  `documentation-phone` diverges slightly: it computes the full ranking from
+  the game's own state instead of taking pre-computed ranks as an argument).
 
 ## Checking it works
 

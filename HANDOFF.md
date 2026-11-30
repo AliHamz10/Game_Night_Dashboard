@@ -63,12 +63,7 @@ A web app for a game-night test evening:
 
 ## 4. Housekeeping still to do (in order)
 
-1. **Make `main` the repository's default branch.** GitHub still lists
-   `claude/admiring-meitner-gzgv8m` as the default, so new PRs and clones land
-   on the old branch. Settings, Branches, switch to `main`, or:
-   ```bash
-   gh api -X PATCH repos/AliHamz10/Game_Night_Dashboard -f default_branch=main
-   ```
+1. ~~Make `main` the repository's default branch.~~ **Done** (2026-11-30).
 2. **Delete the two old branches** (only possible after step 1):
    ```bash
    git push origin --delete claude/charming-meitner-u5wcit claude/admiring-meitner-gzgv8m
@@ -128,18 +123,17 @@ so there's nothing to install. Optional: `GAME_API_KEY=...` to enable the Game A
 ## 8. Connecting the online game (documentation-phone)
 
 Goal: when people finish a game on https://documentation-phone.vercel.app/, the
-result is saved to the leaderboard automatically.
+result is saved to the leaderboard automatically. The game is **"Carbon Dioxide
+Farm"** (its actual name — the game's own repo calls it that; "Decarbonaize"
+in older drafts of this doc was a guess and is wrong).
 
-1. Admin → Games → add it as **Digital** (e.g. "Decarbonaize"). Use the same name in code.
-2. In the game's (Next.js) codebase, add `examples/nextjs-game-night.ts` as `lib/game-night.ts`.
+1. Admin → Games → add it as **Digital**, named exactly `Carbon Dioxide Farm`.
+2. Done in the game's repo already: `src/lib/game-night.ts` reports full ranking
+   (not just the winner) at the point the online game's server saves a finished
+   match, using `GAME_NIGHT_GAME = "Carbon Dioxide Farm"`.
 3. On the game's Vercel project, set server-side env vars:
    `GAME_NIGHT_URL=https://game-night-alihamzasworld.vercel.app` and `GAME_NIGHT_API_KEY=<GAME_API_KEY>`.
-4. Where the game decides a match is over (server code only), call:
-   ```ts
-   await reportMatchToGameNight('Decarbonaize', `${room.id}-round-${room.round}`,
-     room.players.map(p => ({ leaderboardName: p.name, rank: p.finalRank })));
-   ```
-5. **Open decision:** player names in the game must match registered
+4. **Open decision:** player names in the game must match registered
    leaderboard names. Simplest: players use their leaderboard name; optionally
    validate in the lobby with `listGameNightPlayers()`.
 
