@@ -10,7 +10,7 @@ Accounts, a live leaderboard and an admin panel for our game night.
 - **TV mode** (`#/tv`): a big, auto-refreshing leaderboard to put on a screen.
 - **Game API:** digital games can report results automatically.
 
-**Live:** https://game-night-alihamzasworld.vercel.app (Vercel project `game-night`, Neon Postgres). Every push to the production branch deploys automatically.
+**Live:** https://game-night-alihamzasworld.vercel.app (Vercel project `game-night`, Neon Postgres). Every push to `main` deploys to production automatically; other branches get preview deployments. See `CLAUDE.md` and `HANDOFF.md`.
 
 ## Deploy to Vercel
 
