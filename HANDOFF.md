@@ -4,7 +4,7 @@ Everything a new owner (person or Claude session) needs to continue this
 project. Secrets are **not** in this file. They're in a private copy held by the
 project owner, and on Vercel as environment variables.
 
-_Last updated: 29 Nov 2026_
+_Last updated: 30 Nov 2026_
 
 ---
 
@@ -34,9 +34,9 @@ A web app for a game-night test evening:
 | Thing | Location |
 | --- | --- |
 | GitHub repo | `AliHamz10/Game_Night_Dashboard` (owner: AliHamz10) |
-| Working branch (repo default) | `claude/admiring-meitner-gzgv8m` |
-| `main` | Only an empty "Initial commit" (`01b542f`); no code yet |
-| Pull request | AliHamz10/Game_Night_Dashboard#1: branch → `main`, open, draft, mergeable |
+| Production branch | `main` (all code is here; Vercel deploys every push to it) |
+| Old branches | `claude/admiring-meitner-gzgv8m`, `claude/charming-meitner-u5wcit`: fully merged into `main`, safe to delete |
+| Pull request | AliHamz10/Game_Night_Dashboard#1: merged into `main` on 29 Nov 2026 (`c0829aa`) |
 | Vercel team | "my gateaway", slug `alihamzasworld`, id `team_hjkrGWSheHAoqXsCe8zUA5Lo` |
 | Vercel project | `game-night`, id `prj_Sj4vngU080NbZjg8ahImEDpXKSdH` |
 | Database | Neon Postgres (Vercel Marketplace), store `store_x0m4vYzKel9YuaRV`, connected to `game-night` |
@@ -45,58 +45,39 @@ A web app for a game-night test evening:
 
 ---
 
-## 3. Current state: what's live vs. what's waiting
+## 3. Current state: everything is in `main` and live
 
-### Live in production (commit `1682876`)
-Deployment `dpl_BNtFAcZszBQxtKiqPdfJLdupXBEp`, deployed manually via the
-Vercel API (not by git; see §6):
+- **Production** (deployment `dpl_698KpQuyB3sFoYV7qcGjbkEUxKMU`) was built by
+  Vercel from `main` at `c0829aa`, the merge of PR #1. That is the newest code
+  anywhere: dark mode, the Game API upgrades, the Next.js connector and this
+  handoff are all included.
+- Neon database connected; tables created; admin account `admin` exists.
+- `GAME_API_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `DATABASE_URL` are set
+  on the Vercel project for Production and Preview.
+- Test suite: 34 tests, all passing on `main`.
+- Nothing is unpushed and no patch files are outstanding.
 
-- Full app with the light design matched to the reference site
-- Neon database connected; tables created; admin account `admin` created
-- `GAME_API_KEY` set, so automatic match reporting (`POST /api/integration/matches`) **works now**
+## 4. Housekeeping still to do (in order)
 
-### Committed locally but **NOT on GitHub yet** (4 commits)
-GitHub refused pushes from the previous session's account (`rurahim` has no
-write access to the repo). These exist only as a patch file:
-
-| Commit | Content |
-| --- | --- |
-| `809d6b9` | **Dark mode** (follows OS + toggle), denser layout (leaderboard −33% height on phones), consistent spacing scale |
-| `18ba1bd` | **Game API upgrades:** refuses physical games; `GET /api/integration/players` and `/games`; admin "Automatic scores" card; `docs/GAME_API.md`; `examples/report-match.mjs` |
-| `beffc8d` | `examples/nextjs-game-night.ts`, a drop-in connector for the online game |
-| (latest) | This `HANDOFF.md` |
-
-**Patch file:** `game-night-unpushed.patch` (sent to the owner). Apply it on
-top of `origin/claude/admiring-meitner-gzgv8m` (at `1682876`):
-
-```bash
-git checkout claude/admiring-meitner-gzgv8m
-git pull
-git am game-night-unpushed.patch
-git push
-```
-
----
-
-## 4. First things to do (in order)
-
-1. **Fix GitHub write access.** Either:
-   - Ali adds the new account as a collaborator with **Write** (repo
-     Settings → Collaborators), or
-   - Ali applies the patch and pushes himself.
-2. **Push the 4 commits** (patch above).
-3. **Merge PR #1 into `main`** (mark "Ready for review", then "Merge").
-4. **Vercel production branch:** the project's production branch is `main`.
-   After the merge, every push to `main` auto-deploys production. Pushes to
-   other branches create preview deployments only.
-5. **Change the admin password** in the app (Account page) after first login.
-6. **Rotate `GAME_API_KEY`.** It was shared in chat. Generate a new one, update
-   it on Vercel (sensitive env var) and in the online game, then redeploy both.
-7. Optional: **disconnect the Upstash Redis** store from the project (it got
-   attached by accident; the app doesn't use it).
-8. Optional: delete the unused fork `rurahim/Game_Night_Dashboard`.
-
----
+1. **Make `main` the repository's default branch.** GitHub still lists
+   `claude/admiring-meitner-gzgv8m` as the default, so new PRs and clones land
+   on the old branch. Settings, Branches, switch to `main`, or:
+   ```bash
+   gh api -X PATCH repos/AliHamz10/Game_Night_Dashboard -f default_branch=main
+   ```
+2. **Delete the two old branches** (only possible after step 1):
+   ```bash
+   git push origin --delete claude/charming-meitner-u5wcit claude/admiring-meitner-gzgv8m
+   ```
+3. **Protect `main`** (Settings, Branches, add rule): require a pull request
+   before merging, so nothing reaches production without a preview deploy.
+4. **Change the admin password** in the app (Account page) if not done yet.
+5. **Rotate `GAME_API_KEY`** if it was ever shared in chat: set the new value on
+   Vercel (sensitive), redeploy, and update the online game's
+   `GAME_NIGHT_API_KEY`.
+6. Optional: **disconnect the Upstash Redis** store (`KV_*` / `REDIS_URL` env
+   vars). The app does not use it.
+7. Optional: delete the unused fork `rurahim/Game_Night_Dashboard`.
 
 ## 5. Credentials (where to find them, not the values)
 
@@ -112,10 +93,11 @@ Never commit secrets. Vercel stores them as sensitive env vars.
 
 ## 6. Deploying
 
-- **Normal path (after PR #1 is merged):** push to `main`, and Vercel deploys production.
-- **What was done so far:** production deployments were created via the Vercel
-  API/MCP with `gitSource` = this repo + branch `claude/admiring-meitner-gzgv8m`,
-  `target: production`, because `main` was empty.
+- **Normal path:** open a PR into `main`, check the Vercel preview, merge.
+  Vercel then builds `main` and promotes it to production by itself.
+- **History:** before PR #1 was merged, production deployments were created by
+  hand via the Vercel API from the old feature branch. Those are still in the
+  deployment list as rollback candidates and are harmless.
 - **After changing an env var:** redeploy (Vercel → Deployments → ⋯ → Redeploy).
 - **Settings on the Vercel project:** framework none, output dir `public`, no build
   command, Node 22.x, **Vercel Authentication off** (so players can open the
@@ -157,8 +139,9 @@ result is saved to the leaderboard automatically.
    leaderboard names. Simplest: players use their leaderboard name; optionally
    validate in the lobby with `listGameNightPlayers()`.
 
-The game's code was **not** available in the previous session, so this still
-needs doing in the game's repo. Full API reference: `docs/GAME_API.md`.
+The game's code lives in its own repository and this still needs doing there.
+`docs/CONNECT_ONLINE_GAME.md` has a paste-ready task for a Claude Code session
+in that repo. Full API reference: `docs/GAME_API.md`.
 
 ---
 
@@ -200,7 +183,7 @@ the reference's logos):
 - Blue gradient `150deg #2c74c4 → #185aa2 → #0f4482`; yellow `#f5c935 → #e6b400 → #cc9e00`
 - Big action buttons 84px / 30px radius with 56px round icon chips; choice
   cards with a blue selected ring; yellow focus ring; tri-colour striped footer
-- **Dark mode** (in the unpushed commits): token overrides in `styles.css`;
+- **Dark mode:** token overrides in `styles.css`;
   `public/theme.js` applies the saved choice before paint; text on yellow is
   always `--on-yellow`
 - Spacing scale: `--gap` / `--pad` (20px desktop, 14–16px phone)
