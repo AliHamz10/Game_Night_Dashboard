@@ -721,6 +721,7 @@
           <div class="rule-tile"><span class="rt-icon">🥇</span><strong>1st = ${r.pointsByPlace[1]} pts, 2nd = ${r.pointsByPlace[2]} pt</strong><span>3rd and 4th score nothing.</span></div>
           <div class="rule-tile"><span class="rt-icon">🤖</span><strong>${r.seatsPerMatch} seats, empty = bots</strong><span>Bots take places but never score, so 2 people can't farm 1st + 2nd.</span></div>
           <div class="rule-tile"><span class="rt-icon">🎲</span><strong>Table games: ${r.minHumansPhysical}+ players</strong><span>A physical game with fewer real players doesn't count. Empty seats go last.</span></div>
+          <div class="rule-tile"><span class="rt-icon">📱</span><strong>Online games: ${r.minHumansDigital}+ players</strong><span>Playing alone against bots doesn't count. Bring at least one friend.</span></div>
           <div class="rule-tile"><span class="rt-icon">📝</span><strong>Every change is logged</strong><span>Admins see who recorded, edited or voided what in the activity log.</span></div>
         </div>
       </div>
@@ -1251,6 +1252,7 @@
             <div class="howto-item"><span class="ico">🪑</span><p>Every match has <strong>${seatCount} seats</strong>. Pick who finished in each place.</p></div>
             <div class="howto-item"><span class="ico">🤖</span><p>Empty seats are <strong>bots</strong>. They take places but <strong>never score</strong>. If a bot wins, the best person is 2nd and gets 1 point.</p></div>
             <div class="howto-item"><span class="ico">🎲</span><p><strong>Physical games</strong> need at least <strong>${rules.minHumansPhysical} real people</strong>. Empty seats go last. A 2-person table game doesn't score.</p></div>
+            <div class="howto-item"><span class="ico">📱</span><p><strong>Online games</strong> need at least <strong>${rules.minHumansDigital} real people</strong>. One person against bots doesn't score.</p></div>
             <div class="howto-item"><span class="ico">✏️</span><p>Made a mistake? Edit or void it under <a href="#/admin/matches">Matches</a>. The board updates instantly.</p></div>
           </div>
         </aside>
@@ -1283,7 +1285,7 @@
         ptsEl.textContent = seat.userId ? (p ? `+${ptsLabel(p)}` : '0 pts') : physical ? 'empty' : 'bot';
         ptsEl.classList.toggle('scoring', p > 0);
       });
-      const minHumans = rules.minHumansPhysical;
+      const minHumans = physical ? rules.minHumansPhysical : rules.minHumansDigital;
       const lastHuman = Math.max(0, ...chosen.map((s) => s.place));
       const problems = [];
       let note = '';
@@ -1291,6 +1293,8 @@
       if (dupes.length) problems.push('The same player is in more than one seat.');
       if (physical && chosen.length > 0 && chosen.length < minHumans) {
         problems.push(`Physical games need at least ${minHumans} real players to count.`);
+      } else if (!physical && game && chosen.length > 0 && chosen.length < minHumans) {
+        problems.push(`Online games need at least ${minHumans} real players to count.`);
       } else if (physical && seats.some((s) => !s.userId && s.place < lastHuman)) {
         problems.push('In a physical game, the empty seats must be the last places.');
       } else if (chosen.length > 0 && chosen.length < seatCount) {

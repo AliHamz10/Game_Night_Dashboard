@@ -42,4 +42,4 @@ env var on Vercel, redeploy for it to apply.
 
 4 seats per match, empty seats are bots that never score, 1st = 2 pts, 2nd = 1 pt.
 Physical games need at least 3 real players and the API refuses them; admins
-type those in. Editing or voiding a match recalculates everything.
+type those in. Online (digital) games need at least 2 real players. Editing or voiding a match recalculates everything.

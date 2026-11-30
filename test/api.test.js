@@ -237,6 +237,9 @@ test('full game-night flow', async (t) => {
 
     r = await anon.post('/api/integration/matches', { ...payload, externalId: 'x', game: 'Nope' }, auth);
     assert.equal(r.status, 400);
+    r = await anon.post('/api/integration/matches', { ...payload, externalId: 'solo', seats: [{ place: 1, username: 'Ali' }] }, auth);
+    assert.equal(r.status, 400, 'one person against bots does not count');
+    assert.match(r.data.error, /at least 2 real players/);
     r = await anon.post('/api/integration/matches', { ...payload, externalId: 'y', seats: [{ place: 1, username: 'ghost' }] }, auth);
     assert.equal(r.status, 400);
 

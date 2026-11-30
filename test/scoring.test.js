@@ -70,7 +70,10 @@ test('physical games: at least 3 humans, empty seats only at the end', () => {
   assert.deepEqual(four.map((s) => s.points), [2, 1, 0, 0]);
 });
 
-test('digital games still allow 1 human with 3 bots', () => {
-  const seats = normalizeSeats([{ place: 1, userId: 1 }], { fillWithBots: true, kind: 'digital' });
-  assert.deepEqual(seats.map((s) => s.points), [2, 0, 0, 0]);
+test('online games need at least 2 real players; bots can sit anywhere', () => {
+  const digital = { fillWithBots: true, kind: 'digital' };
+  assert.throws(() => normalizeSeats([{ place: 1, userId: 1 }], digital), /Online games need at least 2 real players/);
+  const two = normalizeSeats([{ place: 2, userId: 1 }, { place: 4, userId: 2 }], digital);
+  assert.deepEqual(two.map((s) => (s.isBot ? 'bot' : s.userId)), ['bot', 1, 'bot', 2]);
+  assert.deepEqual(two.map((s) => s.points), [0, 1, 0, 0]);
 });

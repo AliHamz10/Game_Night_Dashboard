@@ -53,7 +53,8 @@ Rules the server enforces (same as for admins):
 
 - Every match has **4 seats**; any place you don't send becomes a **bot**.
   Bots never score, so two people can't farm 1st + 2nd by playing alone.
-- Places 1–4, each used once; a person appears at most once; at least one person.
+- Places 1–4, each used once; a person appears at most once; **at least 2 real
+  people** (one person against bots is rejected with 400 and does not count).
 - Points: 1st = 2, 2nd = 1, 3rd/4th = 0.
 
 Responses:

@@ -18,6 +18,10 @@ const POINTS_BY_PLACE = Object.freeze({ 1: 2, 2: 1, 3: 0, 4: 0 });
 // (3 people: 1st = 2, 2nd = 1, 3rd = 0).
 const MIN_HUMANS_PHYSICAL = 3;
 
+// Digital (online) games may fill seats with bots, but need at least this many
+// real people to count, so nobody can farm wins playing alone against bots.
+const MIN_HUMANS_DIGITAL = 2;
+
 function loadConfig(env = process.env) {
   return {
     port: Number(env.PORT) || 3000,
@@ -40,4 +44,4 @@ function loadConfig(env = process.env) {
   };
 }
 
-module.exports = { SEATS_PER_MATCH, POINTS_BY_PLACE, MIN_HUMANS_PHYSICAL, loadConfig };
+module.exports = { SEATS_PER_MATCH, POINTS_BY_PLACE, MIN_HUMANS_PHYSICAL, MIN_HUMANS_DIGITAL, loadConfig };
