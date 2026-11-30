@@ -623,3 +623,26 @@ test('feedback: quick check-in at the table and the player questionnaire', async
     assert.ok(audit.some((e) => e.action === 'feedback.submit'));
   });
 });
+
+test('online game link: default, admin can change it, only http(s) accepted', async (t) => {
+  const srv = await startServer();
+  t.after(srv.close);
+  const admin = client(srv.base);
+  const anon = client(srv.base);
+  await admin.post('/api/auth/login', { username: 'admin', password: 'adminpass' });
+
+  assert.equal((await anon.get('/api/meta')).data.onlineGameUrl, 'https://documentation-phone.vercel.app');
+
+  let r = await admin.patch('/api/admin/settings', { onlineGameUrl: 'https://game.example.com/play' });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.settings.onlineGameUrl, 'https://game.example.com/play');
+  assert.equal((await anon.get('/api/meta')).data.onlineGameUrl, 'https://game.example.com/play');
+
+  for (const bad of ['javascript:alert(1)', 'not a url', 'ftp://x.example.com', '']) {
+    r = await admin.patch('/api/admin/settings', { onlineGameUrl: bad });
+    assert.equal(r.status, 400, bad);
+  }
+  assert.equal((await anon.patch('/api/admin/settings', { onlineGameUrl: 'https://evil.example' })).status, 401);
+  const audit = (await admin.get('/api/admin/audit')).data.entries;
+  assert.ok(audit.some((e) => e.action === 'settings.update' && e.details.onlineGameUrl === 'https://game.example.com/play'));
+});

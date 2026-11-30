@@ -9,6 +9,9 @@ class NotFoundError extends Error {
   }
 }
 
+/** Where the "Play online" button sends players. Admins can change it in Settings. */
+const DEFAULT_ONLINE_GAME_URL = 'https://documentation-phone.vercel.app';
+
 const iso = (v) => (v == null ? null : v instanceof Date ? v.toISOString() : new Date(v).toISOString());
 
 /**
@@ -52,6 +55,7 @@ function make(x) {
       registrationOpen: s.registration_open !== 'false',
       eventName: s.event_name || 'Game Night',
       feedbackOpen: s.feedback_open === 'true',
+      onlineGameUrl: s.online_game_url || DEFAULT_ONLINE_GAME_URL,
     };
   }
 
@@ -63,7 +67,7 @@ function make(x) {
     );
   }
 
-  async function updateSettings(actorId, { registrationOpen, eventName, feedbackOpen }) {
+  async function updateSettings(actorId, { registrationOpen, eventName, feedbackOpen, onlineGameUrl }) {
     const changes = {};
     if (typeof registrationOpen === 'boolean') {
       await setSetting('registration_open', String(registrationOpen));
@@ -76,6 +80,10 @@ function make(x) {
     if (typeof eventName === 'string') {
       await setSetting('event_name', eventName);
       changes.eventName = eventName;
+    }
+    if (typeof onlineGameUrl === 'string') {
+      await setSetting('online_game_url', onlineGameUrl);
+      changes.onlineGameUrl = onlineGameUrl;
     }
     if (Object.keys(changes).length) await audit(actorId, 'settings.update', changes);
     return getSettings();

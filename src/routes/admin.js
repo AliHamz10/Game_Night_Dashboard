@@ -23,6 +23,15 @@ function parseAdminSeats(seats) {
   }));
 }
 
+/** The online game's address: an absolute http(s) URL, nothing else (it becomes a link and a QR code). */
+function parseGameUrl(value) {
+  const text = requiredText(value, { max: 300, field: 'Game link' });
+  let url;
+  try { url = new URL(text); } catch { throw new ValidationError('Game link must be a full address, e.g. https://example.com'); }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new ValidationError('Game link must start with https://');
+  return url.toString();
+}
+
 function csvCell(v) {
   const s = String(v ?? '');
   // Neutralise spreadsheet formula injection and quote everything.
@@ -205,6 +214,7 @@ module.exports = function adminRoutes({ store }) {
       settings: await store.updateSettings(actor(req), {
         registrationOpen: optionalBool(body.registrationOpen),
         feedbackOpen: optionalBool(body.feedbackOpen),
+        onlineGameUrl: body.onlineGameUrl !== undefined ? parseGameUrl(body.onlineGameUrl) : undefined,
         eventName: body.eventName !== undefined ? requiredText(body.eventName, { max: 60, field: 'Event name' }) : undefined,
       }),
     });
